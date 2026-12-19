@@ -1,0 +1,20 @@
+[package]
+name = "lyceum-convert-cli"
+description = "Command line for lyceum-convert"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "lyceum-convert"
+path = "src/main.rs"
+
+[dependencies]
+lexopt = "0.3"
+lyceum-convert = { path = "../lyceum-convert" }
+mimalloc = { version = "0.1", default-features = false }
+rayon = "1"
+
+[lints]
+workspace = true

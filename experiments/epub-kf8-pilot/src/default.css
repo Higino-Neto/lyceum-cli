@@ -1,0 +1,57 @@
+body {
+  font-family: serif;
+  line-height: 1.45;
+  margin: 0;
+}
+
+p {
+  margin: 0 0 0.9em 0;
+  text-indent: 1.2em;
+}
+
+p.no-indent,
+blockquote p,
+li p {
+  text-indent: 0;
+}
+
+p.toc-entry {
+  text-indent: 0;
+  margin: 0.25em 0;
+  font-size: 0.95em;
+  line-height: 1.4;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  margin: 1.6em 0 0.8em;
+}
+
+blockquote {
+  margin: 1em 1.5em;
+}
+
+figure {
+  margin: 1em 0;
+  text-align: center;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+body.cover-page {
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+
+img.cover-image {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  max-height: 100%;
+}

@@ -1,0 +1,15 @@
+[package]
+name = "pdfprobe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[dependencies]
+hayro-interpret = "0.10"
+hayro-syntax = "0.10"
+rayon = "1"
+[profile.release]
+opt-level = 3
+[dependencies.kurbo]
+version = "0.13.2"
+[dependencies.hayro-cmap]
+version = "0.1.2"

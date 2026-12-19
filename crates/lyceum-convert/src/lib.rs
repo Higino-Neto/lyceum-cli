@@ -1,0 +1,76 @@
+//! Fast and careful e-book conversion.
+//!
+//! ```no_run
+//! use lyceum_convert::{convert, Format, Options};
+//!
+//! let epub = std::fs::read("book.epub")?;
+//! let result = convert(&epub, Format::Azw3, &Options::default())?;
+//! for warning in &result.warnings {
+//!     eprintln!("{warning}");
+//! }
+//! std::fs::write("book.azw3", result.data)?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Everything happens in memory: the library opens no file and no connection,
+//! whatever a document asks for. To change a book on the way, use [`read`] and
+//! [`write`] and edit the [`Book`] in between.
+pub mod book;
+mod css;
+mod epub;
+mod error;
+mod format;
+mod images;
+mod kf8;
+mod markup;
+mod report;
+mod util;
+
+pub use book::Book;
+pub use error::Error;
+pub use format::Format;
+pub use report::Warning;
+
+/// How to write a book.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct Options {
+    /// Seconds since 1970 to record as the date of the file. The default, 0,
+    /// makes the same input always give the same bytes.
+    pub timestamp: u64,
+}
+
+impl Options {
+    pub fn with_timestamp(timestamp: u64) -> Self {
+        Options { timestamp }
+    }
+}
+
+/// A finished file.
+#[derive(Debug, Default)]
+pub struct Conversion {
+    pub data: Vec<u8>,
+    /// Files that go next to it under the same name, by extension.
+    pub sidecars: Vec<(&'static str, Vec<u8>)>,
+    pub warnings: Vec<Warning>,
+}
+
+/// Opens a book, recognising its format by its content.
+pub fn read(data: &[u8]) -> Result<(Book, Vec<Warning>), Error> {
+    let format = Format::detect(data).ok_or(Error::UnknownFormat)?;
+    let mut warnings = Vec::new();
+    let book = format::read(format, data, &mut warnings)?;
+    Ok((book, warnings))
+}
+
+pub fn write(book: &Book, format: Format, options: &Options) -> Result<Conversion, Error> {
+    format::write(format, book, options)
+}
+
+/// Reads and writes in one step.
+pub fn convert(data: &[u8], to: Format, options: &Options) -> Result<Conversion, Error> {
+    let (book, mut warnings) = read(data)?;
+    let mut conversion = write(&book, to, options)?;
+    warnings.append(&mut conversion.warnings);
+    Ok(Conversion { warnings, ..conversion })
+}

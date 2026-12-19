@@ -1,0 +1,215 @@
+//! Pictures for devices that only show some kinds, up to some size.
+use crate::util::media;
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{imageops, DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
+use memchr::memmem;
+use resvg::{tiny_skia, usvg};
+use std::io::Cursor;
+use std::sync::{Arc, OnceLock};
+
+/// What a device takes.
+pub(crate) struct Limits {
+    pub formats: &'static [&'static str],
+    pub edge: u32,
+    pub bytes: usize,
+}
+
+/// Finds another file of the book, for drawings that use pictures.
+pub(crate) type Lookup<'a> = dyn Fn(&str) -> Option<&'a [u8]> + Send + Sync + 'a;
+
+pub(crate) struct Unreadable;
+
+/// New bytes and their type, or `None` when the picture can go as it is.
+pub(crate) fn prepare(
+    data: &[u8],
+    media_type: &str,
+    limits: &Limits,
+    lookup: &Lookup,
+) -> Result<Option<(Vec<u8>, &'static str)>, Unreadable> {
+    if media_type == "image/svg+xml" {
+        return encode(draw(data, limits.edge, lookup)?, limits).map(Some);
+    }
+    let format = image::guess_format(data).map_err(|_| Unreadable)?;
+    let accepted = limits.formats.contains(&format.to_mime_type()) && data.len() <= limits.bytes;
+    // The header tells the size; a broken rest is for the device to judge.
+    let (width, height) =
+        ImageReader::with_format(Cursor::new(data), format).into_dimensions().map_err(|_| Unreadable)?;
+    let ink = format == ImageFormat::Jpeg && jpeg_components(data) == Some(4);
+    if accepted && !ink && width.max(height) <= limits.edge {
+        return Ok(None);
+    }
+    let picture = decode(data, format)?;
+    encode(shrink(picture, limits.edge, limits.edge), limits).map(Some)
+}
+
+/// A small JPEG of a picture, at most as large as asked.
+pub(crate) fn thumbnail(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Unreadable> {
+    let format = image::guess_format(data).map_err(|_| Unreadable)?;
+    jpeg(&shrink(decode(data, format)?, width, height), 85)
+}
+
+fn decode(data: &[u8], format: ImageFormat) -> Result<DynamicImage, Unreadable> {
+    let mut decoder =
+        ImageReader::with_format(Cursor::new(data), format).into_decoder().map_err(|_| Unreadable)?;
+    let orientation = decoder.orientation();
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(|_| Unreadable)?;
+    if let Ok(orientation) = orientation {
+        picture.apply_orientation(orientation);
+    }
+    Ok(picture)
+}
+
+/// Fits a picture in a box, never making it larger.
+fn shrink(picture: DynamicImage, width: u32, height: u32) -> DynamicImage {
+    if picture.width() <= width && picture.height() <= height {
+        return picture;
+    }
+    // Averaging down to twice the size first makes the good filter cheap.
+    let picture =
+        if picture.width() > width * 4 { picture.thumbnail(width * 2, height * 2) } else { picture };
+    picture.resize(width, height, imageops::FilterType::Lanczos3)
+}
+
+fn encode(picture: DynamicImage, limits: &Limits) -> Result<(Vec<u8>, &'static str), Unreadable> {
+    if picture.color().has_alpha() {
+        let pixels = picture.to_rgba8();
+        if pixels.pixels().any(|p| p[3] != 255) {
+            let mut out = Vec::new();
+            let encoder =
+                PngEncoder::new_with_quality(&mut out, CompressionType::Default, FilterType::Adaptive);
+            pixels.write_with_encoder(encoder).map_err(|_| Unreadable)?;
+            return Ok((out, "image/png"));
+        }
+    }
+    let mut out = jpeg(&picture, 88)?;
+    for quality in [75, 60] {
+        if out.len() > limits.bytes {
+            out = jpeg(&picture, quality)?;
+        }
+    }
+    Ok((out, "image/jpeg"))
+}
+
+/// Transparent parts become white.
+fn jpeg(picture: &DynamicImage, quality: u8) -> Result<Vec<u8>, Unreadable> {
+    let mut out = Vec::new();
+    let encoder = JpegEncoder::new_with_quality(&mut out, quality);
+    let result = if picture.color().has_alpha() {
+        let pixels = picture.to_rgba8();
+        let over = |c: u8, a: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32) + 127) / 255) as u8;
+        let flat = image::RgbImage::from_fn(pixels.width(), pixels.height(), |x, y| {
+            let [r, g, b, a] = pixels.get_pixel(x, y).0;
+            image::Rgb([over(r, a), over(g, a), over(b, a)])
+        });
+        flat.write_with_encoder(encoder)
+    } else {
+        picture.to_rgb8().write_with_encoder(encoder)
+    };
+    result.map(|()| out).map_err(|_| Unreadable)
+}
+
+/// Number of colour components, from the frame header: 4 means printing inks,
+/// which devices show in wrong colours or not at all.
+fn jpeg_components(data: &[u8]) -> Option<u8> {
+    let mut at = 2;
+    loop {
+        let marker = *data.get(at + 1).filter(|_| data[at] == 0xff)?;
+        match marker {
+            0xff => at += 1,
+            0xc0..=0xcf if !matches!(marker, 0xc4 | 0xc8 | 0xcc) => return data.get(at + 9).copied(),
+            0xd9 | 0xda => return None,
+            _ => at += 2 + u16::from_be_bytes([*data.get(at + 2)?, *data.get(at + 3)?]) as usize,
+        }
+    }
+}
+
+/// Fonts of the machine, read only when a drawing has text.
+fn fonts() -> Arc<usvg::fontdb::Database> {
+    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+    let load = || {
+        #[allow(unused_mut)]
+        let mut fonts = usvg::fontdb::Database::new();
+        #[cfg(feature = "system-fonts")]
+        fonts.load_system_fonts();
+        Arc::new(fonts)
+    };
+    FONTS.get_or_init(load).clone()
+}
+
+fn draw(data: &[u8], max_edge: u32, lookup: &Lookup) -> Result<DynamicImage, Unreadable> {
+    let holds = |needle: &[u8]| memmem::find(data, needle).is_some();
+    let mut options = usvg::Options { dpi: 96.0, ..usvg::Options::default() };
+    if holds(b"<text") {
+        options.fontdb = fonts();
+    }
+    // The default opens files from disk: a book must not.
+    options.image_href_resolver.resolve_string = Box::new(|href, _| {
+        let data = Arc::new(lookup(href)?.to_vec());
+        Some(match media::sniff(&data)? {
+            "image/jpeg" => usvg::ImageKind::JPEG(data),
+            "image/png" => usvg::ImageKind::PNG(data),
+            "image/gif" => usvg::ImageKind::GIF(data),
+            "image/webp" => usvg::ImageKind::WEBP(data),
+            _ => return None,
+        })
+    });
+    let tree = usvg::Tree::from_data(data, &options).map_err(|_| Unreadable)?;
+    let (width, height) = (tree.size().width(), tree.size().height());
+    let edge = width.max(height);
+    // MathJax draws 1000 units per em, whatever size it declares; 80 pixels
+    // per em are sharp on any reader.
+    let wanted = if holds(b"id=\"MJX-") { (edge * 0.08).ceil() } else { edge }.min(max_edge as f32);
+    let scale = (wanted / edge).min(1.0);
+    let pixels = |length: f32| ((length * scale).round() as u32).max(1);
+    let mut map = tiny_skia::Pixmap::new(pixels(width), pixels(height)).ok_or(Unreadable)?;
+    let fit = tiny_skia::Transform::from_scale(map.width() as f32 / width, map.height() as f32 / height);
+    resvg::render(&tree, fit, &mut map.as_mut());
+    let (width, height) = (map.width(), map.height());
+    let pixels = map.pixels().iter().flat_map(|p| {
+        let p = p.demultiply();
+        [p.red(), p.green(), p.blue(), p.alpha()]
+    });
+    RgbaImage::from_raw(width, height, pixels.collect()).map(DynamicImage::ImageRgba8).ok_or(Unreadable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIMITS: Limits = Limits { formats: &["image/png"], edge: 100, bytes: 10_000 };
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        encode(DynamicImage::new_rgba8(width, height), &LIMITS).ok().unwrap().0
+    }
+
+    fn prepared(data: &[u8], kind: &str) -> Option<(Vec<u8>, &'static str)> {
+        prepare(data, kind, &LIMITS, &|_| None).ok().unwrap()
+    }
+
+    #[test]
+    fn touches_only_what_it_must() {
+        assert!(prepared(&png(100, 10), "image/png").is_none());
+        let (small, kind) = prepared(&png(400, 200), "image/png").unwrap();
+        let small = image::load_from_memory(&small).unwrap();
+        assert_eq!((kind, small.width(), small.height()), ("image/png", 100, 50));
+        assert!(prepare(b"not a picture", "image/png", &LIMITS, &|_| None).is_err());
+    }
+
+    #[test]
+    fn draws_svg_without_opening_files() {
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='20' height='10' fill='red'/>\
+                   <image href='/etc/hostname' width='5' height='5'/></svg>";
+        let (data, kind) = prepared(svg.as_bytes(), "image/svg+xml").unwrap();
+        assert_eq!((kind, image::load_from_memory(&data).unwrap().width()), ("image/jpeg", 20));
+    }
+
+    #[test]
+    fn reads_jpeg_headers_safely() {
+        let data = jpeg(&DynamicImage::new_rgb8(8, 8), 80).ok().unwrap();
+        assert_eq!(jpeg_components(&data), Some(3));
+        for end in 0..data.len().min(200) {
+            jpeg_components(&data[..end]);
+        }
+    }
+}
