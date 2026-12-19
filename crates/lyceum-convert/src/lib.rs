@@ -23,6 +23,7 @@ mod format;
 mod images;
 mod kf8;
 mod markup;
+mod pdf;
 mod report;
 mod util;
 
@@ -38,11 +39,13 @@ pub struct Options {
     /// Seconds since 1970 to record as the date of the file. The default, 0,
     /// makes the same input always give the same bytes.
     pub timestamp: u64,
+    /// Title for a book that states none; the name of its file, for example.
+    pub title: Option<String>,
 }
 
 impl Options {
     pub fn with_timestamp(timestamp: u64) -> Self {
-        Options { timestamp }
+        Options { timestamp, ..Options::default() }
     }
 }
 
@@ -69,7 +72,10 @@ pub fn write(book: &Book, format: Format, options: &Options) -> Result<Conversio
 
 /// Reads and writes in one step.
 pub fn convert(data: &[u8], to: Format, options: &Options) -> Result<Conversion, Error> {
-    let (book, mut warnings) = read(data)?;
+    let (mut book, mut warnings) = read(data)?;
+    if book.metadata.title.is_empty() {
+        book.metadata.title = options.title.clone().unwrap_or_default();
+    }
     let mut conversion = write(&book, to, options)?;
     warnings.append(&mut conversion.warnings);
     Ok(Conversion { warnings, ..conversion })

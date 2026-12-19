@@ -12,6 +12,7 @@
 //! - ids are unique within a chapter;
 //! - paths are unique even for file systems that ignore case.
 mod dom;
+mod language;
 mod links;
 mod metadata;
 

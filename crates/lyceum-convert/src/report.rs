@@ -24,6 +24,14 @@ pub enum Warning {
     GuessedLanguage { language: Option<String> },
     /// Pages with a fixed layout became flowing text.
     LostFixedLayout,
+    /// Pages that could not be read at all.
+    DamagedPages { count: usize },
+    /// Scanned pages, or pages whose letters have no known meaning, kept as pictures.
+    PagesAsPictures { count: usize },
+    /// The text of these pages was recognised by a scanning program, errors included.
+    RecognisedText { pages: usize },
+    /// Letters the file does not identify, shown as a replacement sign.
+    UnknownLetters { count: usize },
 }
 
 impl fmt::Display for Warning {
@@ -41,6 +49,14 @@ impl fmt::Display for Warning {
                 write!(f, "no declared language, recognised as {l}")
             }
             Warning::GuessedLanguage { language: None } => f.write_str("no declared language"),
+            Warning::DamagedPages { count } => write!(f, "{count} pages are damaged and were left out"),
+            Warning::PagesAsPictures { count } => {
+                write!(f, "{count} pages have no readable text and became pictures")
+            }
+            Warning::RecognisedText { pages } => {
+                write!(f, "the text of {pages} scanned pages was recognised by a program and may have errors")
+            }
+            Warning::UnknownLetters { count } => write!(f, "{count} letters are not identified in the file"),
             Warning::LostFixedLayout => f.write_str("fixed-layout pages became flowing text"),
         }
     }

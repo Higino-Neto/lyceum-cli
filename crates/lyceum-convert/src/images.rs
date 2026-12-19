@@ -75,11 +75,7 @@ fn encode(picture: DynamicImage, limits: &Limits) -> Result<(Vec<u8>, &'static s
     if picture.color().has_alpha() {
         let pixels = picture.to_rgba8();
         if pixels.pixels().any(|p| p[3] != 255) {
-            let mut out = Vec::new();
-            let encoder =
-                PngEncoder::new_with_quality(&mut out, CompressionType::Default, FilterType::Adaptive);
-            pixels.write_with_encoder(encoder).map_err(|_| Unreadable)?;
-            return Ok((out, "image/png"));
+            return Ok((png(&DynamicImage::ImageRgba8(pixels))?, "image/png"));
         }
     }
     let mut out = jpeg(&picture, 88)?;
@@ -91,8 +87,14 @@ fn encode(picture: DynamicImage, limits: &Limits) -> Result<(Vec<u8>, &'static s
     Ok((out, "image/jpeg"))
 }
 
+pub(crate) fn png(picture: &DynamicImage) -> Result<Vec<u8>, Unreadable> {
+    let mut out = Vec::new();
+    let encoder = PngEncoder::new_with_quality(&mut out, CompressionType::Default, FilterType::Adaptive);
+    picture.write_with_encoder(encoder).map(|()| out).map_err(|_| Unreadable)
+}
+
 /// Transparent parts become white.
-fn jpeg(picture: &DynamicImage, quality: u8) -> Result<Vec<u8>, Unreadable> {
+pub(crate) fn jpeg(picture: &DynamicImage, quality: u8) -> Result<Vec<u8>, Unreadable> {
     let mut out = Vec::new();
     let encoder = JpegEncoder::new_with_quality(&mut out, quality);
     let result = if picture.color().has_alpha() {
@@ -111,7 +113,7 @@ fn jpeg(picture: &DynamicImage, quality: u8) -> Result<Vec<u8>, Unreadable> {
 
 /// Number of colour components, from the frame header: 4 means printing inks,
 /// which devices show in wrong colours or not at all.
-fn jpeg_components(data: &[u8]) -> Option<u8> {
+pub(crate) fn jpeg_components(data: &[u8]) -> Option<u8> {
     let mut at = 2;
     loop {
         let marker = *data.get(at + 1).filter(|_| data[at] == 0xff)?;

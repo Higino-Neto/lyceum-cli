@@ -82,7 +82,9 @@ fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let input = std::fs::read(&arguments.input).map_err(|e| describe(&arguments.input, e))?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let timestamp = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|t| t.parse().ok()).unwrap_or(now);
-    let result = convert(&input, arguments.format, &Options::with_timestamp(timestamp))?;
+    let mut options = Options::with_timestamp(timestamp);
+    options.title = arguments.input.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let result = convert(&input, arguments.format, &options)?;
     save(&arguments.output, &result.data).map_err(|e| describe(&arguments.output, e))?;
     for (extension, data) in &result.sidecars {
         let path = arguments.output.with_extension(extension);

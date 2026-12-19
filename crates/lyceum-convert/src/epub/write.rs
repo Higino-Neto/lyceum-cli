@@ -400,12 +400,13 @@ fn navigation(book: &Book) -> Vec<u8> {
     let languages = [("lang", language), ("xml:lang", language)];
     open_document(&mut out, if language == "und" { &[] } else { &languages }, &book.metadata.title);
     out.raw("</head>\n<body>\n<nav epub:type=\"toc\" id=\"toc\">\n");
-    line(&mut out, "h1", &[], &book.metadata.title);
+    let title = if book.metadata.title.is_empty() { "—" } else { &book.metadata.title };
+    line(&mut out, "h1", &[], title);
     nest(&mut out, &book.toc, "<li>", "</li>\n", "\n<ol>\n", "</ol>\n", |out, entry| {
         out.raw("<a");
         out.attribute("href", &href("", &entry.href));
         out.raw(">");
-        out.text(&entry.title);
+        out.text(if entry.title.trim().is_empty() { "—" } else { &entry.title });
         out.raw("</a>");
     });
     out.raw("</nav>\n");
