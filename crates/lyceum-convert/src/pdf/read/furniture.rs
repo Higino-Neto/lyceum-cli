@@ -92,10 +92,12 @@ pub fn remove(pages: &mut [Vec<Line>], heights: &[f32]) -> Vec<Option<String>> {
         let twins: FxHashSet<usize> = twins.map(|o| o.page).collect();
         // What the text itself repeats, like a refrain, is not furniture.
         let refrain = || {
-            (c.page.saturating_sub(1)..(c.page + 2).min(pages.len())).any(|page| {
+            let near = c.page.saturating_sub(1)..(c.page + 2).min(pages.len());
+            let times = near.map(|page| {
                 let inner = |i: usize| !by_page[page].iter().any(|&e| candidates[e].line == i);
-                pages[page].iter().enumerate().any(|(i, l)| inner(i) && label(l) == c.label)
-            })
+                pages[page].iter().enumerate().filter(|(i, l)| inner(*i) && label(l) == c.label).count()
+            });
+            times.sum::<usize>() >= 3
         };
         // Two lone pages may share a first line by chance; not three.
         if twins.len() >= 2 && !refrain() {

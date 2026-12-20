@@ -51,9 +51,6 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     let setting = Setting::new(book, &paper, &options.fonts);
     let sheets = setting.sheets(book, &paper);
     let mut warnings = losses(book);
-    if setting.hidden > 0 {
-        warnings.push(Warning::Removed { what: "hidden letters".into(), count: setting.hidden });
-    }
     let places = Places::new(book, &sheets, &paper);
 
     let fonts = setting.shelf.open();
@@ -72,9 +69,11 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     };
     let mut document = Document::new();
     let mut number = 0;
+    let mut shown = 0;
     for sheet in &sheets {
         if let Some((source, alt, size)) = &sheet.bleed {
-            painter.whole_page(&mut document, source, alt, *size)?;
+            painter.whole_page(&mut document, source, alt, *size, &sheet.behind)?;
+            shown += sheet.behind.iter().flat_map(|l| l.chars()).filter(|c| c.is_alphanumeric()).count();
             number += 1;
             continue;
         }
@@ -90,6 +89,9 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     document.set_outline(outline(book, &places));
     document.set_metadata(metadata(book, options.timestamp));
     warnings.extend(painter.unreadable.iter().map(|p| Warning::UnreadableImage { path: p.to_string() }));
+    if setting.hidden > shown {
+        warnings.push(Warning::Removed { what: "hidden letters".into(), count: setting.hidden - shown });
+    }
     if painter.blank > 0 {
         warnings.push(Warning::Unsupported { what: "letters that no font has".into(), count: painter.blank });
     }
@@ -206,17 +208,52 @@ impl Painter<'_> {
         source: &Source,
         alt: &str,
         area: (f32, f32),
+        behind: &[String],
     ) -> Result<(), Error> {
         let mut page = document.start_page_with(PageSettings::new(size(area.0, area.1)?));
         let mut surface = page.surface();
         let id = surface.start_tagged(ContentTag::Other);
         self.picture(&mut surface, source, (0.0, 0.0), area);
         surface.end_tagged();
+        let words = (!behind.is_empty()).then(|| {
+            let words = surface.start_tagged(ContentTag::Span(SpanTag::empty()));
+            self.unseen(&mut surface, behind, area);
+            surface.end_tagged();
+            words
+        });
         surface.finish();
         page.finish();
         let alt = if alt.trim().is_empty() { &self.book.metadata.title } else { alt };
         self.tree.push(TagGroup::with_children(Tag::Figure(Some(alt.to_owned())), vec![id.into()]).into());
+        self.tree.extend(words.map(|w| TagGroup::with_children(Tag::P, vec![w.into()]).into()));
         Ok(())
+    }
+
+    /// Words to search for and to copy, spread over their page without being
+    /// seen. Where each one was is not known.
+    fn unseen(&mut self, surface: &mut Surface, lines: &[String], area: (f32, f32)) {
+        let style = Style::default().inherited;
+        let pitch = area.1 / (lines.len() as f32 + 1.0);
+        for (i, line) in lines.iter().enumerate() {
+            let mut parts = Vec::new();
+            let choices = self.shaper.choices(&style).to_vec();
+            self.shaper.split(line, &choices, |from, to, choice| parts.push((from, to, choice)));
+            let shaped: Vec<_> = parts
+                .into_iter()
+                .map(|(from, to, font)| {
+                    let shape = self.shaper.shape(&line[from..to], font.font, false, Capitals::Normal, true);
+                    (font, line[from..to].to_owned(), shape)
+                })
+                .collect();
+            let width: f32 = shaped.iter().map(|s| s.2.width).sum();
+            let size = (0.8 * pitch).min(12.0).min(0.9 * area.0 / width.max(1.0)).max(0.5);
+            let mut x = 0.05 * area.0;
+            for (font, text, shape) in shaped {
+                let run = Run { font, size, color: UNSEEN, text, glyphs: shape.glyphs.clone() };
+                self.run(surface, &run, x, pitch * (i + 1) as f32, 1.0);
+                x += shape.width * size;
+            }
+        }
     }
 
     fn sheet(&mut self, document: &mut Document, sheet: &Sheet, number: &mut usize) -> Result<(), Error> {
@@ -403,10 +440,12 @@ impl Painter<'_> {
                 location: None,
             })
             .collect();
-        if glyphs.is_empty() || run.color.3 == 0 {
+        if glyphs.is_empty() || run.color.3 == 0 && run.color != UNSEEN {
             return;
         }
-        self.blank += run.glyphs.iter().filter(|g| g.id == 0).count();
+        if run.color != UNSEEN {
+            self.blank += run.glyphs.iter().filter(|g| g.id == 0).count();
+        }
         surface.set_fill(Some(fill(run.color)));
         surface.set_stroke(run.font.fake_bold.then(|| Stroke {
             paint: rgb::Color::new(run.color.0, run.color.1, run.color.2).into(),
@@ -493,6 +532,8 @@ impl Painter<'_> {
 }
 
 const FOLIO: Color = Color(90, 90, 90, 255);
+/// Letters that are there only for programs.
+const UNSEEN: Color = Color(0, 0, 0, 0);
 
 fn fill(color: Color) -> Fill {
     Fill {

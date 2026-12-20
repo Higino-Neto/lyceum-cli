@@ -5,7 +5,7 @@ whole process. Books are public domain or private test copies; none is included.
 
 ## The converter
 
-60 EPUBs, public domain and private, 8 threads. For all 60, the text, the links and
+60 EPUBs, public domain and private, 8 threads, when these two writers were finished. For all 60, the text, the links and
 the contents of the AZW3 match the source (`corpus` test). A 61st file is a
 truncated ZIP and is refused.
 
@@ -20,6 +20,48 @@ Best of 5 runs, in seconds, whole process:
 | War and Peace, one file | 1.2 MB | 0.07 | 0.03 |
 | Shakespeare, complete | 2.9 MB | 0.05 | 0.09 |
 | Pride and Prejudice, illustrated | 24.9 MB | 0.05 | 0.08 |
+
+## PDF to EPUB
+
+47 PDFs (novels, textbooks, papers, scans; up to 1,100 pages), 8 threads: all
+converted, EPUBCheck 5.4.0 without errors in all 47.
+
+Paragraphs against the EPUB the PDF was made from (exact text of the whole
+paragraph):
+
+| PDF made by | Words found | Paragraphs, F1 |
+|---|---|---|
+| LaTeX | 0.979 | 0.853 |
+| a converter, novel in English | 1.000 | 0.993 |
+| a browser, novel in English | 1.000 | 0.953 |
+| a converter, play in German | 1.000 | 0.911 |
+| a converter, Hebrew with vowel signs | 0.980 | 0.884 |
+
+## EPUB to PDF
+
+61 EPUBs: 33,900 pages in 14 s, the sum of one run each. A 62nd, cut short, is
+refused. Letters of the book missing in the PDF, by `pdftotext`: at most 0.04 % in
+any book, apart from the parentheses that only show when furigana cannot be drawn.
+
+| Book | Pages | Seconds |
+|---|---|---|
+| Alice in Wonderland | 97 | 0.06 |
+| War and Peace | 1,740 | 0.6 |
+| Shakespeare, complete | 5,160 | 1.1 |
+
+EPUB to PDF and back to EPUB, five novels: 99.99 % of the words or more, in order.
+
+## WebAssembly
+
+Node 22, one thread, against the command with 8. The PDFs are the same bytes.
+
+| | WebAssembly | Command |
+|---|---|---|
+| Alice, to PDF | 0.27 s | 0.06 s |
+| War and Peace, to PDF | 4.0 s | 0.6 s |
+| LaTeX novel, PDF to EPUB | 0.26 s | 0.08 s |
+
+The file has 18 MB, 8 MB compressed.
 
 ## Cost of an intermediate model (EPUB to AZW3)
 

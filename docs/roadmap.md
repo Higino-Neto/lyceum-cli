@@ -3,10 +3,11 @@
 Each step is finished before the next one starts.
 
 1. **EPUB to EPUB and AZW3.** Done. Not tried on a Kindle device yet.
-2. **PDF to EPUB.** Reading glyphs is solved (see [measurements](measurements.md));
-   the work is in paragraphs, columns, headings and tables.
-3. **DOCX to EPUB.**
-4. **PDF and DOCX as outputs.** PDF needs a layout engine, the largest risk here.
+2. **PDF to EPUB and EPUB to PDF.** Done. Next here: tables without lines, formulas
+   as MathML, vertical writing.
+3. **WebAssembly.** The package builds and gives the same files as the command. To
+   do: a smaller file (the fonts and the PDF reader weigh most) and use in an
+   application.
+4. **DOCX to EPUB, and back.**
 
-Later, if people ask: reading AZW3 and MOBI, a WebAssembly package with a demo
-page, and a file form of the model.
+Later, if people ask: reading AZW3 and MOBI, and a file form of the model.

@@ -68,6 +68,8 @@ pub(crate) struct Sheet {
     pub scale: f32,
     /// A picture that takes the page whole, with the size of that page.
     pub bleed: Option<(Source, Arc<str>, (f32, f32))>,
+    /// The words of that picture, when a program read them.
+    pub behind: Vec<String>,
 }
 
 /// Everything that stays the same for all chapters.
@@ -161,10 +163,34 @@ impl Setting {
                 bleed = Some((source, alt, (paper.width, height)));
             }
         }
+        let behind = if bleed.is_some() { hidden_lines(chapter, &self.styled[number]) } else { vec![] };
         let empty = galley.items.iter().all(|i| matches!(i.draw, Draw::Anchor(_) | Draw::Nothing));
         let pages = if empty { vec![] } else { pages::cut(&galley, self.room.1) };
-        Sheet { galley, pages, parts: context.parts, scale: self.scale, bleed }
+        Sheet { galley, pages, parts: context.parts, scale: self.scale, bleed, behind }
     }
+}
+
+/// Text kept out of sight, line by line.
+fn hidden_lines(chapter: &Chapter, styled: &Styled) -> Vec<String> {
+    let doc = &chapter.document;
+    let mut out = String::new();
+    let mut open = vec![];
+    for (index, node) in doc.nodes().iter().enumerate() {
+        match node {
+            Node::Open(_) => open.push(index),
+            Node::Close => drop(open.pop()),
+            Node::Text(text) => {
+                let style = open.last().map(|&parent| styled.get(parent));
+                if style.is_some_and(|s| s.is_hidden() && s.display != style::Display::None) {
+                    out.push_str(doc.text(text));
+                    out.push('\n');
+                }
+            }
+            Node::Removed => {}
+        }
+    }
+    let clean = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    out.lines().map(clean).filter(|l| !l.is_empty()).collect()
 }
 
 /// The picture of a chapter that holds nothing else.
@@ -206,7 +232,9 @@ fn letters(chapter: &Chapter, styled: &Styled) -> (FxHashSet<char>, FxHashMap<u3
                 let style = styled.get(parent);
                 if style.is_hidden() {
                     if style.display != style::Display::None {
-                        hidden += doc.text(text).chars().filter(|c| c.is_alphanumeric()).count();
+                        let text = doc.text(text);
+                        hidden += text.chars().filter(|c| c.is_alphanumeric()).count();
+                        seen.extend(text.chars().filter(|c| !c.is_ascii()));
                     }
                     continue;
                 }

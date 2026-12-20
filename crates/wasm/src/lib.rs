@@ -1,0 +1,80 @@
+//! `lyceum-convert` for JavaScript. It blocks while it works: call it in a worker.
+use lyceum_convert::{Format, Paper};
+use std::sync::Arc;
+use wasm_bindgen::prelude::*;
+
+/// Every field has a default; lengths are in points.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct Options {
+    inner: lyceum_convert::Options,
+}
+
+#[wasm_bindgen]
+impl Options {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Options {
+        Options::default()
+    }
+
+    /// Seconds since 1970, the date written in the file.
+    #[wasm_bindgen(js_name = setTimestamp)]
+    pub fn set_timestamp(&mut self, seconds: f64) {
+        self.inner.timestamp = seconds as u64;
+    }
+
+    /// For a book that states no title.
+    #[wasm_bindgen(js_name = setTitle)]
+    pub fn set_title(&mut self, title: String) {
+        self.inner.title = Some(title);
+    }
+
+    #[wasm_bindgen(js_name = setPage)]
+    pub fn set_page(&mut self, width: f32, height: f32) {
+        self.inner.paper = Paper { width, height, ..self.inner.paper };
+    }
+
+    #[wasm_bindgen(js_name = setMargins)]
+    pub fn set_margins(&mut self, top: f32, right: f32, bottom: f32, left: f32) {
+        self.inner.paper.margins = [top, right, bottom, left];
+    }
+
+    #[wasm_bindgen(js_name = setFontSize)]
+    pub fn set_font_size(&mut self, size: f32) {
+        self.inner.paper.font_size = size;
+    }
+
+    /// A font for scripts that the built-in ones do not cover. There are no
+    /// system fonts here.
+    #[wasm_bindgen(js_name = addFont)]
+    pub fn add_font(&mut self, data: Vec<u8>) {
+        self.inner.fonts.push(Arc::new(data));
+    }
+}
+
+#[wasm_bindgen]
+pub struct Conversion {
+    inner: lyceum_convert::Conversion,
+}
+
+#[wasm_bindgen]
+impl Conversion {
+    /// The file. It is handed over: a second call gives an empty array.
+    #[wasm_bindgen(js_name = takeData)]
+    pub fn take_data(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.inner.data)
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        self.inner.warnings.iter().map(ToString::to_string).collect()
+    }
+}
+
+/// Converts to `"epub"`, `"pdf"` or `"azw3"`. The input is recognised by its content.
+#[wasm_bindgen]
+pub fn convert(data: &[u8], to: &str, options: &Options) -> Result<Conversion, JsError> {
+    let format = Format::from_extension(to).filter(|f| f.can_write());
+    let format = format.ok_or_else(|| JsError::new(&format!("cannot write {to:?}")))?;
+    let inner = lyceum_convert::convert(data, format, &options.inner)?;
+    Ok(Conversion { inner })
+}

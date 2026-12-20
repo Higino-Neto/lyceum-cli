@@ -1,27 +1,36 @@
-# lyceum-convert (working name)
+# lyceum-convert
 
-Converts e-books fast, without losing what is in them. A command line tool and a
-Rust library; the library also compiles to WebAssembly.
+Converts e-books fast, without losing what is in them. A command line tool, a
+Rust library and a WebAssembly package.
 
-**Status: early.** The interface may still change, and no licence has been chosen
-yet, so for now nobody but the author may reuse the code.
+**Status: early.** The interface may still change.
 
 | | Read | Write |
 |---|---|---|
 | EPUB 2 and 3 | yes | EPUB 3 |
+| PDF | yes | yes |
 | AZW3 (Kindle KF8) | no | yes |
 
-PDF and DOCX come next: see the [roadmap](docs/roadmap.md).
+DOCX comes next: see the [roadmap](docs/roadmap.md).
 
 ## Command line
 
 ```sh
 cargo install --path crates/cli
-lyceum-convert book.epub book.azw3
+lyceum convert book.pdf book.epub
+lyceum convert book.epub book.pdf --page 6x9in --font-size 11 --margin 18mm
 ```
 
 Broken books are repaired, and whatever could not be kept is listed as a warning.
 Next to an AZW3 goes an `.apnx` with its page numbers; copy it to the Kindle too.
+
+**PDF to EPUB** finds paragraphs, columns, titles, lists, tables, notes, figures
+and formulas, takes out running titles and page numbers, and keeps the printed
+page numbers as a page list. Formulas become pictures.
+
+**EPUB to PDF** follows the book's own CSS and fonts and sets it like a printed
+book: justified, hyphenated, with drop caps, notes, tables, MathML, right-to-left
+text, links, contents and tags for screen readers.
 
 ## Library
 
@@ -36,14 +45,22 @@ std::fs::write("book.azw3", result.data)?;
 same input gives the same bytes. The library never opens a file or a connection,
 whatever a book asks for.
 
-For WebAssembly, turn the default features off (they look for system fonts):
+For JavaScript there is `crates/wasm`. It has no system fonts and one thread; call
+it in a worker.
 
 ```sh
-cargo build -p lyceum-convert --no-default-features --target wasm32-unknown-unknown
+cargo build -p lyceum-wasm --release --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/release/lyceum_wasm.wasm
 ```
 
 ## Known limits
 
+- A scanned PDF without a text layer stays as pictures of its pages: there is no
+  text recognition here. Text recognised by another program is used, errors included.
+- Tables without any lines, and formulas inside a sentence, are the weakest part of
+  reading PDF.
+- PDF output sets vertical Japanese in horizontal lines and does not place
+  `position: absolute` boxes, flex or grid, with a warning for the first.
 - Fixed-layout EPUBs become flowing text in AZW3, with a warning.
 - AZW3 has no MathML: formulas written in it may show as plain text, with a warning.
 - WOFF2 fonts are left out of AZW3, with a warning.
@@ -53,3 +70,8 @@ cargo build -p lyceum-convert --no-default-features --target wasm32-unknown-unkn
 
 [Architecture and how to add a format](docs/architecture.md) ·
 [Principles](docs/principles.md) · [Measurements](docs/measurements.md)
+
+## Licence
+
+MIT or Apache 2.0, at your choice. The bundled fonts (Libertinus and JetBrains
+Mono) are under the SIL Open Font License, in `crates/lyceum-convert/fonts`.

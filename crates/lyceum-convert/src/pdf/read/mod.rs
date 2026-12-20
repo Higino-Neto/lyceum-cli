@@ -32,6 +32,7 @@ use html::{key, Key};
 use lines::Line;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// Pages one worker takes at a time; they share fonts.
@@ -89,7 +90,8 @@ pub fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
         });
     }
     let destinations = Destinations::new(&sections);
-    let wanted: FxHashSet<(usize, usize)> =
+    // In order, so that the names are always the same.
+    let wanted: BTreeSet<(usize, usize)> =
         targets.iter().flatten().filter_map(|t| destinations.find(t)).collect();
     for place in wanted {
         let next = anchors.len() + 1;

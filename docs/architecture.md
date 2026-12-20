@@ -5,7 +5,8 @@ bytes ──► reader ──► Book ──► writer ──► bytes
                  └─ warnings ─┘
 ```
 
-- `crates/lyceum-convert`: the library. `crates/cli`: a thin command around it.
+- `crates/lyceum-convert`: the library. `crates/cli`: the `lyceum` command.
+  `crates/wasm`: the same for JavaScript.
 - `experiments/`: throwaway code behind the decisions. Not built, not maintained.
 
 ## The model
@@ -28,8 +29,24 @@ little more than the text itself, and going through it is a loop.
 | `markup/` | XHTML in (a strict parser, then an HTML one for broken files), cleaned, and out |
 | `css.rs` | Walks a stylesheet and lets an `Editor` change it |
 | `images.rs` | Converts and shrinks pictures for devices with limits |
-| `epub/`, `kf8/` | One folder for each format |
+| `epub/`, `kf8/`, `pdf/` | One folder for each format |
+| `layout/` | Sets a book in pages, for any paged output. Knows nothing about PDF |
 | `util/` | ZIP, paths, character encodings, text |
+
+## Reading PDF
+
+`pdf/read`, in order: `extract` (glyphs, lines and pictures of each page), `lines`
+(words, lines, columns), `furniture` (running titles and page numbers out),
+`tables`, `figures`, `formulas`, `blocks` (paragraphs), `structure` (titles,
+contents, notes), `html`. What is usual in the whole document (`Habits`) is learned
+first, and each decision is weighed against it.
+
+## Setting pages
+
+`layout`, in order: `style` (the cascade), `tree` (boxes), `lines` (line breaks
+chosen for the whole paragraph at once), `flow` and `table` (one tall galley for
+each chapter), `pages` (cuts the galley where it costs least). `pdf/write.rs` paints
+the result.
 
 ## Adding a format
 
