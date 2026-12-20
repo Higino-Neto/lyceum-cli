@@ -127,7 +127,7 @@ pub(crate) fn jpeg_components(data: &[u8]) -> Option<u8> {
 }
 
 /// Fonts of the machine, read only when a drawing has text.
-fn fonts() -> Arc<usvg::fontdb::Database> {
+pub(crate) fn fonts() -> Arc<usvg::fontdb::Database> {
     static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
     let load = || {
         #[allow(unused_mut)]
@@ -139,7 +139,34 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
     FONTS.get_or_init(load).clone()
 }
 
-fn draw(data: &[u8], max_edge: u32, lookup: &Lookup) -> Result<DynamicImage, Unreadable> {
+/// Width and height in pixels, as shown.
+pub(crate) fn dimensions(data: &[u8], media_type: &str) -> Option<(f32, f32)> {
+    if media_type == "image/svg+xml" {
+        let tree = vector(data, &|_| None).ok()?;
+        return Some((tree.size().width(), tree.size().height()));
+    }
+    let format = image::guess_format(data).ok()?;
+    let mut decoder = ImageReader::with_format(Cursor::new(data), format).into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    let turned = decoder.orientation().is_ok_and(|o| o.to_exif() > 4);
+    let (width, height) = (width as f32, height as f32);
+    Some(if turned { (height, width) } else { (width, height) })
+}
+
+/// Whether the file says its picture must be turned before it is shown.
+pub(crate) fn is_turned(data: &[u8]) -> bool {
+    let Ok(format) = image::guess_format(data) else { return false };
+    let decoder = ImageReader::with_format(Cursor::new(data), format).into_decoder();
+    decoder.is_ok_and(|mut d| d.orientation().is_ok_and(|o| o.to_exif() > 1))
+}
+
+/// Reads a picture of any kind as pixels.
+pub(crate) fn open(data: &[u8]) -> Result<DynamicImage, Unreadable> {
+    decode(data, image::guess_format(data).map_err(|_| Unreadable)?)
+}
+
+/// Reads an SVG without opening any file for it.
+pub(crate) fn vector(data: &[u8], lookup: &Lookup) -> Result<usvg::Tree, Unreadable> {
     let holds = |needle: &[u8]| memmem::find(data, needle).is_some();
     let mut options = usvg::Options { dpi: 96.0, ..usvg::Options::default() };
     if holds(b"<text") {
@@ -156,7 +183,12 @@ fn draw(data: &[u8], max_edge: u32, lookup: &Lookup) -> Result<DynamicImage, Unr
             _ => return None,
         })
     });
-    let tree = usvg::Tree::from_data(data, &options).map_err(|_| Unreadable)?;
+    usvg::Tree::from_data(data, &options).map_err(|_| Unreadable)
+}
+
+fn draw(data: &[u8], max_edge: u32, lookup: &Lookup) -> Result<DynamicImage, Unreadable> {
+    let holds = |needle: &[u8]| memmem::find(data, needle).is_some();
+    let tree = vector(data, lookup)?;
     let (width, height) = (tree.size().width(), tree.size().height());
     let edge = width.max(height);
     // MathJax draws 1000 units per em, whatever size it declares; 80 pixels

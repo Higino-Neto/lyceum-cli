@@ -22,6 +22,7 @@ mod error;
 mod format;
 mod images;
 mod kf8;
+mod layout;
 mod markup;
 mod pdf;
 mod report;
@@ -30,7 +31,10 @@ mod util;
 pub use book::Book;
 pub use error::Error;
 pub use format::Format;
+pub use layout::Paper;
 pub use report::Warning;
+
+use std::sync::Arc;
 
 /// How to write a book.
 #[derive(Clone, Debug, Default)]
@@ -41,6 +45,11 @@ pub struct Options {
     pub timestamp: u64,
     /// Title for a book that states none; the name of its file, for example.
     pub title: Option<String>,
+    /// The page of a PDF.
+    pub paper: Paper,
+    /// Font files to look in for letters that neither the book nor the fonts
+    /// that come with this library have.
+    pub fonts: Vec<Arc<Vec<u8>>>,
 }
 
 impl Options {

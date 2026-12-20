@@ -15,7 +15,7 @@ pub(crate) trait Editor {
     }
 
     /// Whether to keep an at-rule with a block, like `@media`.
-    fn keeps(&self, _name: &str) -> bool {
+    fn keeps(&self, _name: &str, _prelude: &str) -> bool {
         true
     }
 
@@ -272,7 +272,7 @@ impl<'a, E: Editor> Parser<'a, E> {
             text[1..].find(|c: char| !(c.is_alphanumeric() || c == '-')).unwrap_or(text.len() - 1);
         let (name, prelude) = (text[1..=name_length].to_ascii_lowercase(), text[1 + name_length..].trim());
         match stop {
-            Some(b'{') if !self.editor.keeps(&name) => self.skip_block(),
+            Some(b'{') if !self.editor.keeps(&name, prelude) => self.skip_block(),
             Some(b'{') if matches!(name.as_str(), "media" | "supports" | "layer" | "document") => {
                 let start = self.out.len();
                 self.out.push_str(&format!("@{name} {prelude}{{\n"));

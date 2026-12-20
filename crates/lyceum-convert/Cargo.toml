@@ -20,14 +20,21 @@ hayro-font = "0.6"
 hayro-interpret = "0.10"
 hayro-syntax = "0.10"
 html5ever = "0.40"
+hypher = "0.1"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+krilla = { version = "0.8", default-features = false, features = ["raster-images", "rayon"] }
+krilla-svg = { version = "0.8", default-features = false }
 memchr = "2"
 png = "0.18"
 rayon = "1"
-resvg = { version = "0.45", default-features = false, features = ["text"] }
+resvg = { version = "0.47", default-features = false, features = ["text"] }
 rustc-hash = "2"
+rustybuzz = "0.20"
 sha1 = "0.10"
 smallvec = "1.16.7"
+svgtypes = "0.16.2"
+unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
 unicode-normalization = "0.1.26"
 whatlang = "0.16"
 

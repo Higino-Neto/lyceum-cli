@@ -103,7 +103,7 @@ impl Editor for Kindle<'_> {
         Some(if media.is_empty() { css } else { format!("@media {media} {{\n{css}}}") })
     }
 
-    fn keeps(&self, name: &str) -> bool {
+    fn keeps(&self, name: &str, _: &str) -> bool {
         matches!(name, "media" | "font-face" | "page")
     }
 

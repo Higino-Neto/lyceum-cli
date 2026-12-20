@@ -1,0 +1,57 @@
+html, body, div, p, section, article, main, aside, header, footer, nav, figure, figcaption, blockquote,
+address, hgroup, h1, h2, h3, h4, h5, h6, ul, ol, dl, dt, dd, pre, hr, center, details, summary, fieldset,
+legend, form, search, optgroup, option { display: block }
+body { text-align: justify }
+head, title, style, script, link, meta, template, noscript, rp, audio, source, track, param, area, map,
+datalist { display: none }
+[hidden] { display: none }
+p, dl, figure, blockquote, pre { margin: 1em 0 }
+figure { margin: 1em 0; break-inside: avoid; text-align: center; text-indent: 0 }
+figcaption { font-size: 0.9em; margin: 0.4em 0; text-indent: 0 }
+blockquote { margin: 1em 2em }
+h1, h2, h3, h4, h5, h6 { font-weight: bold; break-after: avoid; break-inside: avoid; text-align: left; hyphens: none; line-height: 1.2; text-indent: 0 }
+h1 { font-size: 1.7em; margin: 0.7em 0 }
+h2 { font-size: 1.4em; margin: 0.9em 0 0.7em }
+h3 { font-size: 1.15em; margin: 1em 0 0.7em }
+h4 { font-size: 1em; margin: 1.2em 0 0.6em }
+h5, h6 { font-size: 0.9em; margin: 1.4em 0 0.6em }
+ul, ol { margin: 0.8em 0; padding-left: 2em }
+ul { list-style-type: disc }
+ol { list-style-type: decimal }
+ul ul { list-style-type: circle }
+ul ul ul { list-style-type: square }
+li ul, li ol { margin: 0 }
+li { display: list-item }
+nav ol { list-style-type: none }
+dd { margin-left: 2em }
+dt { break-after: avoid }
+pre { white-space: pre; hyphens: none; text-align: left; text-indent: 0; line-height: 1.3 }
+pre, code, kbd, samp, tt { font-family: monospace; font-size: 0.85em; hyphens: none }
+pre code, pre kbd, pre samp, pre tt, code code { font-size: 1em }
+b, strong { font-weight: bolder }
+i, em, cite, var, dfn, address { font-style: italic }
+u, ins { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
+small { font-size: 0.85em }
+big { font-size: 1.17em }
+sup { vertical-align: super; font-size: 0.7em }
+sub { vertical-align: sub; font-size: 0.7em }
+mark { background-color: #ff8 }
+q::before { content: "\201C" }
+q::after { content: "\201D" }
+center { text-align: center }
+hr { border-top: 1px solid #888; margin: 1em 20% }
+table { display: table; border-spacing: 2px; text-indent: 0; margin: 1em 0; line-height: 1.25 }
+caption { display: table-caption; text-align: center; text-indent: 0; break-after: avoid }
+thead { display: table-header-group; break-after: avoid }
+tbody { display: table-row-group }
+tfoot { display: table-footer-group }
+tr { display: table-row }
+td, th { display: table-cell; padding: 0.2em 0.4em; vertical-align: middle; text-align: left; hyphens: none }
+th { font-weight: bold; text-align: center }
+colgroup, col { display: none }
+img, svg, math, video { display: inline }
+rt { font-size: 0.5em; display: ruby-text }
+ruby { display: ruby }
+bdo[dir=rtl], [dir=rtl] { direction: rtl }
+[dir=ltr] { direction: ltr }

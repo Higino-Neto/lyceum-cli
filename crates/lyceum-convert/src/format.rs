@@ -55,7 +55,7 @@ impl Format {
     }
 
     pub fn can_write(self) -> bool {
-        matches!(self, Format::Epub | Format::Azw3)
+        true
     }
 }
 
@@ -83,6 +83,6 @@ pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Co
             Ok(Conversion { data: epub::write(book, options.timestamp)?, ..Conversion::default() })
         }
         Format::Azw3 => kf8::write(book, options.timestamp),
-        Format::Pdf => Err(Error::Unsupported { format, writing: true }),
+        Format::Pdf => pdf::write(book, options),
     }
 }
