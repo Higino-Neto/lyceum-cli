@@ -68,7 +68,12 @@ pub(super) struct ObjectSize {
     pub width: f32,
 }
 
-pub(super) fn measure(shaper: &mut Shaper, text: &Paragraph, block: &Style, objects: &[ObjectSize]) -> Measured {
+pub(super) fn measure(
+    shaper: &mut Shaper,
+    text: &Paragraph,
+    block: &Style,
+    objects: &[ObjectSize],
+) -> Measured {
     let content = text.text.as_str();
     let direction = block.inherited.rtl;
     let bidi = (direction || content.chars().any(may_be_rtl))
@@ -122,7 +127,15 @@ pub(super) fn measure(shaper: &mut Shaper, text: &Paragraph, block: &Style, obje
             if blank {
                 // A line break shows nothing.
                 if slice != "\n" {
-                    space(shaper, &mut pieces, slice.trim_end_matches('\n'), at, span, &style.inherited, level);
+                    space(
+                        shaper,
+                        &mut pieces,
+                        slice.trim_end_matches('\n'),
+                        at,
+                        span,
+                        &style.inherited,
+                        level,
+                    );
                 }
             } else {
                 word(shaper, &mut pieces, slice, at, span, &style.inherited, level);
@@ -130,7 +143,9 @@ pub(super) fn measure(shaper: &mut Shaper, text: &Paragraph, block: &Style, obje
             at += length;
         }
         let end_of_text = to >= content.len();
-        let forced = kind == BreakOpportunity::Mandatory && (end_of_text || content[..to].ends_with(['\n', '\u{2028}', '\u{2029}', '\r', '\u{b}', '\u{c}', '\u{85}']));
+        let forced = kind == BreakOpportunity::Mandatory
+            && (end_of_text
+                || content[..to].ends_with(['\n', '\u{2028}', '\u{2029}', '\r', '\u{b}', '\u{c}', '\u{85}']));
         let spaces = &text.spans[span].style.inherited.spaces;
         if forced || spaces.wraps {
             let soft = content[..to].ends_with('\u{ad}');
@@ -154,7 +169,10 @@ fn may_be_rtl(c: char) -> bool {
 
 /// Spaces that grow when a line is justified.
 fn is_space(c: char) -> bool {
-    matches!(c, ' ' | '\n' | '\u{a0}' | '\u{2028}' | '\u{2029}' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{3000}')
+    matches!(
+        c,
+        ' ' | '\n' | '\u{a0}' | '\u{2028}' | '\u{2029}' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{3000}'
+    )
 }
 
 fn space(
@@ -218,7 +236,17 @@ fn word(
                 let upper = slice.to_uppercase();
                 // Glyphs point at the text as it is; when lengths differ the text gives way.
                 let drawn = if upper.len() == slice.len() { &upper } else { slice };
-                push_word(shaper, pieces, drawn, (at + from + start, at + from + end), span, style, size, choice, level);
+                push_word(
+                    shaper,
+                    pieces,
+                    drawn,
+                    (at + from + start, at + from + end),
+                    span,
+                    style,
+                    size,
+                    choice,
+                    level,
+                );
                 start = end;
             }
             continue;
@@ -361,17 +389,31 @@ impl Measured {
                     } else if stop.forced {
                         // A last line of a syllable or two looks like an accident.
                         let tiny = from > 0 && !self.stops[from - 1].forced && natural < 0.08 * available;
-                        (if slack < 0.0 { 20.0 } else if tiny { 30.0 } else { 0.0 }, true)
+                        (
+                            if slack < 0.0 {
+                                20.0
+                            } else if tiny {
+                                30.0
+                            } else {
+                                0.0
+                            },
+                            true,
+                        )
                     } else if setting.justified {
                         // Spaces may grow by half of their width without harm.
-                        let ratio = if slack >= 0.0 { slack / (0.5 * space).max(0.01 * available) } else { -slack / (0.28 * space) };
+                        let ratio = if slack >= 0.0 {
+                            slack / (0.5 * space).max(0.01 * available)
+                        } else {
+                            -slack / (0.28 * space)
+                        };
                         (100.0 * ratio.min(40.0).powi(3).min(1000.0), ratio <= 1.0)
                     } else {
                         (400.0 * (slack / available).powi(2), true)
                     };
                     let previous = from.checked_sub(1).map(|i| &self.stops[i]);
                     let twice = stop.hyphen > 0.0 && previous.is_some_and(|p| p.hyphen > 0.0);
-                    let cost = best[from].cost + (10.0 + bad + stop.cost + if twice { 40.0 } else { 0.0 }).powi(2);
+                    let cost =
+                        best[from].cost + (10.0 + bad + stop.cost + if twice { 40.0 } else { 0.0 }).powi(2);
                     if cost < best[to].cost {
                         best[to] = Best { cost, from, line: line + 1, good: good && best[from].good };
                     }
@@ -398,29 +440,37 @@ impl Measured {
     /// Splits words at their syllables.
     fn hyphenate(&mut self, shaper: &mut Shaper, text: &Paragraph, language: Option<hypher::Lang>) {
         let Some(language) = language else { return };
-        self.split_words(shaper, |piece, _| {
-            let style = &text.spans[piece.span].style.inherited;
-            let word = &text.text[piece.start..piece.end];
-            if !style.hyphens {
-                return vec![];
-            }
-            // Only whole words: digits and signs stay together.
-            let start = word.find(char::is_alphabetic).unwrap_or(word.len());
-            let end = word.rfind(char::is_alphabetic).map_or(0, |i| i + word[i..].chars().next().map_or(0, char::len_utf8));
-            let Some(core) = word.get(start..end).filter(|c| c.chars().count() >= 5 && c.chars().all(char::is_alphabetic))
-            else {
-                return vec![];
-            };
-            let mut at = start;
-            let mut cuts = Vec::new();
-            for syllable in hypher::hyphenate(core, language) {
-                at += syllable.len();
-                if at < end {
-                    cuts.push(piece.start + at);
+        self.split_words(
+            shaper,
+            |piece, _| {
+                let style = &text.spans[piece.span].style.inherited;
+                let word = &text.text[piece.start..piece.end];
+                if !style.hyphens {
+                    return vec![];
                 }
-            }
-            cuts
-        }, true);
+                // Only whole words: digits and signs stay together.
+                let start = word.find(char::is_alphabetic).unwrap_or(word.len());
+                let end = word
+                    .rfind(char::is_alphabetic)
+                    .map_or(0, |i| i + word[i..].chars().next().map_or(0, char::len_utf8));
+                let Some(core) = word
+                    .get(start..end)
+                    .filter(|c| c.chars().count() >= 5 && c.chars().all(char::is_alphabetic))
+                else {
+                    return vec![];
+                };
+                let mut at = start;
+                let mut cuts = Vec::new();
+                for syllable in hypher::hyphenate(core, language) {
+                    at += syllable.len();
+                    if at < end {
+                        cuts.push(piece.start + at);
+                    }
+                }
+                cuts
+            },
+            true,
+        );
     }
 
     /// Splits words wider than the line wherever it is needed.
@@ -432,7 +482,8 @@ impl Measured {
                 if run <= narrowest {
                     return vec![];
                 }
-                let mut cuts: Vec<usize> = piece.shape.glyphs.iter().map(|g| piece.origin() + g.start as usize).collect();
+                let mut cuts: Vec<usize> =
+                    piece.shape.glyphs.iter().map(|g| piece.origin() + g.start as usize).collect();
                 cuts.retain(|c| (piece.start + 1..piece.end).contains(c));
                 cuts.sort_unstable();
                 cuts.dedup();
@@ -451,8 +502,7 @@ impl Measured {
         for stop in &self.stops {
             let group = self.pieces[start..stop.end].iter().map(|p| p.width).sum();
             let mut end = pieces.len();
-            for i in start..stop.next {
-                let piece = &self.pieces[i];
+            for (i, piece) in self.pieces.iter().enumerate().take(stop.next).skip(start) {
                 let at = if piece.kind == Kind::Word { cuts(piece, group) } else { vec![] };
                 if at.is_empty() {
                     pieces.push(piece.clone());
@@ -488,7 +538,9 @@ impl Measured {
             let start = out.len();
             for piece in &self.pieces[line.start..line.end] {
                 match out[start..].last_mut() {
-                    Some(last) if last.word.is_some() && last.word == piece.word && last.end == piece.start => {
+                    Some(last)
+                        if last.word.is_some() && last.word == piece.word && last.end == piece.start =>
+                    {
                         last.end = piece.end;
                         last.width += piece.width;
                     }
@@ -501,9 +553,12 @@ impl Measured {
                 let spaced = style.letter_spacing != 0.0;
                 let slice = &text.text[piece.start..piece.end];
                 let upper = slice.to_uppercase();
-                let drawn = if piece.size != style.size && upper.len() == slice.len() { &upper } else { slice };
-                piece.shape = shaper.shape(drawn, piece.choice.font, piece.level.is_rtl(), style.capitals, !spaced);
-                piece.width = piece.shape.width * piece.size + style.letter_spacing * clusters(&piece.shape) as f32;
+                let drawn =
+                    if piece.size != style.size && upper.len() == slice.len() { &upper } else { slice };
+                piece.shape =
+                    shaper.shape(drawn, piece.choice.font, piece.level.is_rtl(), style.capitals, !spaced);
+                piece.width =
+                    piece.shape.width * piece.size + style.letter_spacing * clusters(&piece.shape) as f32;
             }
             line.start = start;
             line.end = out.len();

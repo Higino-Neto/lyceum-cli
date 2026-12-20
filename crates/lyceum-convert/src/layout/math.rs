@@ -46,10 +46,32 @@ enum Class {
 fn class(c: char) -> Class {
     match c {
         '=' | '<' | '>' | ':' | '∈' | '∉' | '∋' | '∝' | '∣' | '∥' | '≔' => Class::Relation,
-        '\u{2190}'..='\u{21ff}' | '\u{223c}'..='\u{2292}' | '\u{22a2}'..='\u{22b3}' | '\u{27f5}'..='\u{27ff}'
-        | '\u{2a7d}' | '\u{2a7e}' => Class::Relation,
-        '+' | '−' | '-' | '±' | '∓' | '×' | '÷' | '·' | '∗' | '*' | '∘' | '∙' | '∪' | '∩' | '∧' | '∨' | '⋅' | '∖'
-        | '\u{2293}'..='\u{22a1}' | '⋆' => Class::Binary,
+        '\u{2190}'..='\u{21ff}'
+        | '\u{223c}'..='\u{2292}'
+        | '\u{22a2}'..='\u{22b3}'
+        | '\u{27f5}'..='\u{27ff}'
+        | '\u{2a7d}'
+        | '\u{2a7e}' => Class::Relation,
+        '+'
+        | '−'
+        | '-'
+        | '±'
+        | '∓'
+        | '×'
+        | '÷'
+        | '·'
+        | '∗'
+        | '*'
+        | '∘'
+        | '∙'
+        | '∪'
+        | '∩'
+        | '∧'
+        | '∨'
+        | '⋅'
+        | '∖'
+        | '\u{2293}'..='\u{22a1}'
+        | '⋆' => Class::Binary,
         ',' | ';' => Class::Comma,
         '(' | '[' | '{' | '⟨' | '⌈' | '⌊' | '⟦' => Class::Open,
         ')' | ']' | '}' | '⟩' | '⌉' | '⌋' | '⟧' => Class::Close,
@@ -203,7 +225,14 @@ pub(super) fn layout(context: &mut Context, index: usize, style: &Arc<Style>, pa
     Inset { width: galley.1, ascent: galley.2, descent: galley.0.height - galley.2, galley: galley.0 }
 }
 
-fn finish(piece: Piece, font: u16, color: Color, part: u32, context: &Context, scale: f32) -> (Galley, f32, f32) {
+fn finish(
+    piece: Piece,
+    font: u16,
+    color: Color,
+    part: u32,
+    context: &Context,
+    scale: f32,
+) -> (Galley, f32, f32) {
     let (ascent, height) = (piece.ascent, piece.ascent + piece.descent);
     let mut galley = Galley { height, ..Galley::default() };
     let _ = context;
@@ -250,7 +279,10 @@ fn measures(context: &Context, font: u16) -> Measures {
         denominator: get(&|t| t.fraction_denominator_shift_down().value, 0.35),
         radical_gap: get(&|t| t.radical_vertical_gap().value, 0.08),
         script: table.as_ref().map_or(0.7, |t| t.script_percent_scale_down() as f32 / 100.0).clamp(0.5, 0.9),
-        second_script: table.as_ref().map_or(0.55, |t| t.script_script_percent_scale_down() as f32 / 100.0).clamp(0.4, 0.8),
+        second_script: table
+            .as_ref()
+            .map_or(0.55, |t| t.script_script_percent_scale_down() as f32 / 100.0)
+            .clamp(0.4, 0.8),
         display: table.as_ref().map_or(1.3, |t| t.display_operator_min_height() as f32 * font.scale),
     }
 }
@@ -350,7 +382,12 @@ impl Maths<'_, '_> {
         let mut pending = 0.0;
         let mut lean = 0.0;
         for mut piece in pieces {
-            if piece.class == Class::Binary && matches!(before, Class::Open | Class::Binary | Class::Relation | Class::Comma | Class::Large) {
+            if piece.class == Class::Binary
+                && matches!(
+                    before,
+                    Class::Open | Class::Binary | Class::Relation | Class::Comma | Class::Large
+                )
+            {
                 // A sign, not an operation.
                 piece.class = Class::Plain;
             }
@@ -359,10 +396,14 @@ impl Maths<'_, '_> {
                 Class::Binary if !script => (0.222, 0.222),
                 Class::Comma => (0.0, 0.167),
                 Class::Large => (if before == Class::Open { 0.0 } else { 0.167 }, 0.167),
-                Class::Name => (if matches!(before, Class::Plain | Class::Close | Class::Name) { 0.167 } else { 0.0 }, 0.167),
+                Class::Name => (
+                    if matches!(before, Class::Plain | Class::Close | Class::Name) { 0.167 } else { 0.0 },
+                    0.167,
+                ),
                 _ => (0.0, 0.0),
             };
-            let pulled = matches!(piece.class, Class::Open | Class::Comma | Class::Close) && before == Class::Name;
+            let pulled =
+                matches!(piece.class, Class::Open | Class::Comma | Class::Close) && before == Class::Name;
             let gap = if pulled { 0.0f32 } else { f32::max(pending, left) };
             if !single && out.width > 0.0 {
                 out.width += gap * s.size;
@@ -419,7 +460,8 @@ impl Maths<'_, '_> {
                 };
                 let text = self.content(base);
                 let limits = text.chars().next().is_some_and(|c| class(c) == Class::Large);
-                let named = matches!(text.as_str(), "lim" | "max" | "min" | "sup" | "inf" | "lim sup" | "lim inf");
+                let named =
+                    matches!(text.as_str(), "lim" | "max" | "min" | "sup" | "inf" | "lim sup" | "lim inf");
                 let set = self.node(base, s);
                 if (limits || named) && !s.display && self.attribute(base, "movablelimits") != Some("false") {
                     return self.scripts(set, below, above, s);
@@ -443,8 +485,12 @@ impl Maths<'_, '_> {
             "mfenced" => {
                 let open = self.attribute(index, "open").unwrap_or("(").trim().chars().next();
                 let close = self.attribute(index, "close").unwrap_or(")").trim().chars().next();
-                let separators: Vec<char> =
-                    self.attribute(index, "separators").unwrap_or(",").chars().filter(|c| !c.is_whitespace()).collect();
+                let separators: Vec<char> = self
+                    .attribute(index, "separators")
+                    .unwrap_or(",")
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
                 let mut pieces = Vec::new();
                 for (i, &item) in list.iter().enumerate() {
                     if i > 0 {
@@ -533,7 +579,8 @@ impl Maths<'_, '_> {
                 lean = (area.x_max as f32 * font.scale - glyph.advance).max(0.0);
             }
         }
-        let glyphs = shape.glyphs.iter().map(|g| Glyph { start: map(g.start), end: map(g.end), ..*g }).collect();
+        let glyphs =
+            shape.glyphs.iter().map(|g| Glyph { start: map(g.start), end: map(g.end), ..*g }).collect();
         let width = shape.width * size;
         let mark = Mark::Letters { x: 0.0, y: 0.0, size, text: text.to_owned(), glyphs };
         Piece {
@@ -580,7 +627,8 @@ impl Maths<'_, '_> {
     }
 
     fn operator(&mut self, index: usize, s: Setting) -> Piece {
-        let text: String = self.content(index).chars().filter(|c| !('\u{2061}'..='\u{2064}').contains(c)).collect();
+        let text: String =
+            self.content(index).chars().filter(|c| !('\u{2061}'..='\u{2064}').contains(c)).collect();
         let mut chars = text.chars();
         let Some(first) = chars.next() else { return Piece::space(0.0) };
         if chars.next().is_some() {
@@ -619,7 +667,9 @@ impl Maths<'_, '_> {
         }
         let Some(id) = font.face.glyph_index(c) else { return plain };
         let table = font.math().and_then(|t| t.variants);
-        let Some(construction) = table.as_ref().and_then(|v| v.vertical_constructions.get(id)) else { return plain };
+        let Some(construction) = table.as_ref().and_then(|v| v.vertical_constructions.get(id)) else {
+            return plain;
+        };
         let units = size * font.scale;
         let measure = |id: GlyphId| {
             let area = font.face.glyph_bounding_box(id);
@@ -688,7 +738,10 @@ impl Maths<'_, '_> {
             let gap = (up - above.descent) - (below.ascent - down);
             down += (m.between * s.size - gap).max(0.0);
         }
-        let mut out = Piece { class: if base.class == Class::Binary { Class::Plain } else { base.class }, ..Piece::default() };
+        let mut out = Piece {
+            class: if base.class == Class::Binary { Class::Plain } else { base.class },
+            ..Piece::default()
+        };
         let (width, lean) = (base.width, base.lean);
         out.put(base, 0.0, 0.0);
         // Large signs lean: what is below starts where they end.
@@ -712,8 +765,27 @@ impl Maths<'_, '_> {
         let small = self.smaller(s);
         let over_text = above.map(|i| self.content(i)).unwrap_or_default();
         let under_text = below.map(|i| self.content(i)).unwrap_or_default();
-        let is_bar = |t: &str| matches!(t, "¯" | "‾" | "_" | "\u{304}" | "\u{305}" | "―" | "─" | "̲" | "\u{332}");
-        let accent = |t: &str| matches!(t, "^" | "ˆ" | "~" | "˜" | "˙" | "¨" | "ˇ" | "´" | "`" | "→" | "⃗" | "." | "˘" | "˚" | "\u{302}" | "\u{303}");
+        let is_bar = |t: &str| matches!(t, "¯" | "‾" | "_" | "\u{304}" | "\u{305}" | "―" | "─" | "\u{332}");
+        let accent = |t: &str| {
+            matches!(
+                t,
+                "^" | "ˆ"
+                    | "~"
+                    | "˜"
+                    | "˙"
+                    | "¨"
+                    | "ˇ"
+                    | "´"
+                    | "`"
+                    | "→"
+                    | "⃗"
+                    | "."
+                    | "˘"
+                    | "˚"
+                    | "\u{302}"
+                    | "\u{303}"
+            )
+        };
         let gap = 0.12 * s.size;
         let mut out = Piece { class: base.class, width: base.width, ..Piece::default() };
         let (top, bottom, lean) = (base.ascent, base.descent, base.lean);
@@ -777,8 +849,10 @@ impl Maths<'_, '_> {
         let m = &self.m;
         let (axis, rule) = (m.axis * s.size, m.rule * s.size);
         let gap = if s.display { 2.5 } else { 1.0 };
-        let up = (axis + rule / 2.0 + gap * m.above_bar * s.size + above.descent).max(m.numerator * inner.size);
-        let down = (rule / 2.0 - axis + gap * m.below_bar * s.size + below.ascent).max(m.denominator * inner.size);
+        let up =
+            (axis + rule / 2.0 + gap * m.above_bar * s.size + above.descent).max(m.numerator * inner.size);
+        let down =
+            (rule / 2.0 - axis + gap * m.below_bar * s.size + below.ascent).max(m.denominator * inner.size);
         let side = 0.1 * s.size;
         let width = above.width.max(below.width) + side;
         let mut out = Piece { width: width + side, ..Piece::default() };
@@ -812,7 +886,12 @@ impl Maths<'_, '_> {
         let width = sign.width;
         out.put(sign, at, shift);
         at += width;
-        out.marks.push(Mark::Rule { x: at - 0.02 * s.size, y: bar, width: inside.width + 0.08 * s.size, thickness: rule });
+        out.marks.push(Mark::Rule {
+            x: at - 0.02 * s.size,
+            y: bar,
+            width: inside.width + 0.08 * s.size,
+            thickness: rule,
+        });
         out.ascent = out.ascent.max(bar + rule);
         out.width = at + inside.width + 0.1 * s.size;
         out.put(inside, at + 0.03 * s.size, 0.0);
@@ -831,11 +910,16 @@ impl Maths<'_, '_> {
         let widths: Vec<f32> = (0..count)
             .map(|i| rows.iter().filter_map(|r| r.get(i)).map(|p| p.width).fold(0.0, f32::max))
             .collect();
-        let aligns: Vec<String> =
-            self.attribute(index, "columnalign").unwrap_or("center").split_whitespace().map(str::to_owned).collect();
+        let aligns: Vec<String> = self
+            .attribute(index, "columnalign")
+            .unwrap_or("center")
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
         let mut gaps = vec![0.8 * s.size; count];
         if let Some(text) = self.attribute(index, "columnspacing") {
-            let read = |t: &str| t.trim_end_matches("em").parse::<f32>().ok().map(|n| n.clamp(0.0, 4.0) * s.size);
+            let read =
+                |t: &str| t.trim_end_matches("em").parse::<f32>().ok().map(|n| n.clamp(0.0, 4.0) * s.size);
             let list: Vec<f32> = text.split_whitespace().filter_map(read).collect();
             for (i, gap) in gaps.iter_mut().enumerate() {
                 *gap = list.get(i).or(list.last()).copied().unwrap_or(*gap);

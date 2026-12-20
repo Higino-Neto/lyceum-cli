@@ -177,7 +177,11 @@ fn looks_like_title(block: &Block, habits: &Habits) -> Option<i32> {
     let ratio = block.size / habits.size.max(1.0);
     let bold = !habits.bold && lines.iter().all(|l| l.mostly(|s| s.look.bold));
     let capitals = letters >= 4 && !text.chars().any(char::is_lowercase);
-    let short = block.align != Align::Start || lines.len() > 1 || block.room > 2.0 * block.size;
+    // Among few lines the edge of the text is not known, but a size this large is enough.
+    let short = block.align != Align::Start
+        || lines.len() > 1
+        || block.room > 2.0 * block.size
+        || ratio >= 1.3 && text.chars().count() < 80;
     let spaced = block.spaced;
     let sentence =
         text.trim_end().ends_with(['.', ',', ';']) && numbered(&text).is_none() && !announces(&text);

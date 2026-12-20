@@ -1,6 +1,6 @@
 //! Puts the pages that [`layout`](crate::layout) made into a PDF file, with
 //! what a reader expects around them: links, outline, structure and metadata.
-use crate::book::{split_reference, Book, Direction};
+use crate::book::{self, split_reference, Book, Direction};
 use crate::images;
 use crate::layout::fonts::Fonts;
 use crate::layout::galley::{Draw, Item, Part, Run};
@@ -23,8 +23,8 @@ use krilla::page::PageSettings;
 use krilla::paint::{Fill, LineCap, Stroke, StrokeDash};
 use krilla::surface::Surface;
 use krilla::tagging::{
-    Artifact, ArtifactType, ContentTag, Identifier, ListNumbering, Node, SpanTag, TableHeaderScope, Tag, TagGroup,
-    TagTree,
+    Artifact, ArtifactType, ContentTag, Identifier, ListNumbering, Node, SpanTag, TableHeaderScope, Tag,
+    TagGroup, TagTree,
 };
 use krilla::text::{Font, GlyphId, KrillaGlyph, Tag as Axis};
 use krilla::Document;
@@ -50,7 +50,10 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     let paper = options.paper.checked();
     let setting = Setting::new(book, &paper, &options.fonts);
     let sheets = setting.sheets(book, &paper);
-    let mut warnings = Vec::new();
+    let mut warnings = losses(book);
+    if setting.hidden > 0 {
+        warnings.push(Warning::Removed { what: "hidden letters".into(), count: setting.hidden });
+    }
     let places = Places::new(book, &sheets, &paper);
 
     let fonts = setting.shelf.open();
@@ -63,6 +66,7 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
         shaper: Shaper::new(&fonts),
         pictures: FxHashMap::default(),
         unreadable: FxHashSet::default(),
+        blank: 0,
         places: &places,
         tree: Vec::new(),
     };
@@ -86,13 +90,40 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     document.set_outline(outline(book, &places));
     document.set_metadata(metadata(book, options.timestamp));
     warnings.extend(painter.unreadable.iter().map(|p| Warning::UnreadableImage { path: p.to_string() }));
+    if painter.blank > 0 {
+        warnings.push(Warning::Unsupported { what: "letters that no font has".into(), count: painter.blank });
+    }
     warnings.sort_by_key(|w| w.to_string());
     let data = document.finish().map_err(|_| Error::Internal("the PDF could not be put together"))?;
     Ok(Conversion { data, warnings, ..Conversion::default() })
 }
 
+/// What paper cannot show.
+fn losses(book: &Book) -> Vec<Warning> {
+    let mut media = 0;
+    for chapter in &book.chapters {
+        let doc = &chapter.document;
+        let is_media =
+            |n: &&book::Node| matches!(n, book::Node::Open(e) if matches!(doc.name(e), "video" | "audio"));
+        media += doc.nodes().iter().filter(is_media).count();
+    }
+    let vertical = |css: &[u8]| memchr::memmem::find(css, b"vertical-rl").is_some();
+    let sheets = book.resources.iter().filter(|r| r.is_stylesheet() && vertical(&r.data)).count();
+    let mut out = vec![];
+    if media > 0 {
+        out.push(Warning::Removed { what: "videos and sounds".into(), count: media });
+    }
+    if sheets > 0 {
+        out.push(Warning::Unsupported {
+            what: "vertical writing, set in horizontal lines,".into(),
+            count: sheets,
+        });
+    }
+    out
+}
+
 fn size(width: f32, height: f32) -> Result<Size, Error> {
-    Size::from_wh(width, height).ok_or_else(|| Error::Internal("the page has no size"))
+    Size::from_wh(width, height).ok_or(Error::Internal("the page has no size"))
 }
 
 impl Places {
@@ -156,6 +187,8 @@ struct Painter<'a> {
     fonts: FxHashMap<u16, Option<Font>>,
     pictures: FxHashMap<Source, Option<Picture>>,
     unreadable: FxHashSet<Arc<str>>,
+    /// Letters drawn as an empty box.
+    blank: usize,
     places: &'a Places,
     tree: Vec<Node>,
 }
@@ -167,7 +200,13 @@ enum Held {
 }
 
 impl Painter<'_> {
-    fn whole_page(&mut self, document: &mut Document, source: &Source, alt: &str, area: (f32, f32)) -> Result<(), Error> {
+    fn whole_page(
+        &mut self,
+        document: &mut Document,
+        source: &Source,
+        alt: &str,
+        area: (f32, f32),
+    ) -> Result<(), Error> {
         let mut page = document.start_page_with(PageSettings::new(size(area.0, area.1)?));
         let mut surface = page.surface();
         let id = surface.start_tagged(ContentTag::Other);
@@ -210,7 +249,8 @@ impl Painter<'_> {
             if let Some((head, room)) = sheet.pages[index].head {
                 // The head of a table that goes on.
                 let head = &sheet.galley.heads[head];
-                surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::PaginationOther)));
+                surface
+                    .start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::PaginationOther)));
                 let top = paper.margins[0] - head.top * sheet.scale;
                 let _ = room;
                 for item in &sheet.galley.items[head.items.clone()] {
@@ -260,10 +300,13 @@ impl Painter<'_> {
             for (rect, to, part) in links {
                 let target = match self.places.find(to) {
                     Some(place) => Target::Destination(Destination::Xyz(place)),
-                    None if path::scheme(to).is_some() => Target::Action(Action::Link(LinkAction::new(to.to_string()))),
+                    None if path::scheme(to).is_some() => {
+                        Target::Action(Action::Link(LinkAction::new(to.to_string())))
+                    }
                     None => continue,
                 };
-                let id = page.add_tagged_annotation(Annotation::new_link(LinkAnnotation::new(rect, target), None));
+                let id =
+                    page.add_tagged_annotation(Annotation::new_link(LinkAnnotation::new(rect, target), None));
                 reach(&mut held, &mut linked, &sheet.parts, part);
                 held[part as usize].push(Held::Content(id));
             }
@@ -363,6 +406,7 @@ impl Painter<'_> {
         if glyphs.is_empty() || run.color.3 == 0 {
             return;
         }
+        self.blank += run.glyphs.iter().filter(|g| g.id == 0).count();
         surface.set_fill(Some(fill(run.color)));
         surface.set_stroke(run.font.fake_bold.then(|| Stroke {
             paint: rgb::Color::new(run.color.0, run.color.1, run.color.2).into(),
@@ -422,9 +466,7 @@ impl Painter<'_> {
 
     fn read(&self, source: &Source) -> Option<Picture> {
         let files = &self.files;
-        let lookup = |href: &str| {
-            files.get(split_reference(href)?.0).map(|d| d.as_slice())
-        };
+        let lookup = |href: &str| files.get(split_reference(href)?.0).map(|d| d.as_slice());
         let drawing = |svg: &[u8]| images::vector(svg, &lookup).ok().map(|t| Picture::Drawing(Box::new(t)));
         let data = match source {
             Source::Drawing(svg) => return drawing(svg.as_bytes()),
@@ -591,7 +633,8 @@ fn metadata(book: &Book, timestamp: u64) -> Metadata {
     }
     let authors: Vec<String> = from.authors().map(|a| a.name.clone()).collect();
     if !authors.is_empty() {
-        out = out.authors(authors);
+        // As one: they would be joined by commas, which names can have.
+        out = out.authors(vec![authors.join("; ")]);
     }
     if let Some(description) = &from.description {
         out = out.description(crate::util::text::plain(description));

@@ -85,7 +85,9 @@ fn between_lines(galley: &Galley, top: f32, limit: f32) -> Option<f32> {
     let mut y = limit;
     for _ in 0..50 {
         let crossed = galley.items.iter().filter(|i| {
-            matches!(i.draw, Draw::Text { .. } | Draw::Picture { .. }) && i.top < y - 0.05 && i.bottom > y + 0.05
+            matches!(i.draw, Draw::Text { .. } | Draw::Picture { .. })
+                && i.top < y - 0.05
+                && i.bottom > y + 0.05
         });
         let above = crossed.map(|i| i.top).fold(f32::INFINITY, f32::min);
         if above.is_infinite() {

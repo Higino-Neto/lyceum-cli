@@ -41,7 +41,7 @@ pub struct Link {
 /// A text string: UTF-16, UTF-8 or the encoding of PDF itself.
 pub fn text(string: &[u8]) -> String {
     let wide = |bytes: &[u8], big: bool| {
-        let units = bytes.chunks_exact(2).map(|b| {
+        let units = bytes.as_chunks::<2>().0.iter().map(|b| {
             let pair = [b[0], b[1]];
             if big {
                 u16::from_be_bytes(pair)
@@ -129,7 +129,7 @@ impl<'a> Directory<'a> {
         let mut rest = array.iter::<Object>().skip(1);
         let kind = rest.next().and_then(Object::into_name);
         let numbers: Vec<Option<f32>> = rest.map(Object::into_f32).collect();
-        let top = match kind.as_ref().map(|k| &**k) {
+        let top = match kind.as_deref() {
             Some(b"XYZ") => numbers.get(1).copied().flatten(),
             Some(b"FitH" | b"FitBH") => numbers.first().copied().flatten(),
             Some(b"FitR") => numbers.get(3).copied().flatten(),

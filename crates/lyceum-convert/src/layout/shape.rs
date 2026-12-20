@@ -72,7 +72,9 @@ impl<'a> Shaper<'a> {
             let marks = &text[after..end];
             let whole = |f: &Choice| knows(f, c) && marks.chars().all(|m| is_invisible(m) || knows(f, m));
             let found = match current {
-                Some(current) if is_mark(c) || c.is_whitespace() || current == first && whole(&first) => current,
+                Some(current) if is_mark(c) || c.is_whitespace() || current == first && whole(&first) => {
+                    current
+                }
                 _ => {
                     let any = || choices.iter().find(|f| knows(f, c));
                     choices.iter().find(|f| whole(f)).or_else(any).copied().or(current).unwrap_or(first)
@@ -95,7 +97,14 @@ impl<'a> Shaper<'a> {
         capitals != Capitals::Normal && !self.fonts.list[choice.font as usize].has_small_capitals()
     }
 
-    pub fn shape(&mut self, text: &str, font: u16, rtl: bool, capitals: Capitals, ligatures: bool) -> Rc<Shape> {
+    pub fn shape(
+        &mut self,
+        text: &str,
+        font: u16,
+        rtl: bool,
+        capitals: Capitals,
+        ligatures: bool,
+    ) -> Rc<Shape> {
         let key = Key { font, rtl, capitals: capitals as u8, ligatures };
         let words = self.words.entry(key).or_default();
         if let Some(found) = words.get(text) {

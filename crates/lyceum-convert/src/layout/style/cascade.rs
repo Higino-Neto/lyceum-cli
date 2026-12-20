@@ -1,7 +1,10 @@
 //! Collects the rules of a book and gives each element its style.
 use super::parse::{parse, Change, Context};
 use super::selector::{places, Compound, Place, Pseudo, Selector};
-use super::{Display, Side, Style};
+/// What decides between two rules, the weightiest first.
+type Rank = (bool, bool, u16, u16, u16, usize, u32);
+
+use super::{Border, Display, Line, Marker, Side, Style};
 use crate::book::{Book, Chapter, Document, Node, Style as Source};
 use crate::css::{self, Declaration, Editor};
 use crate::util::path;
@@ -205,7 +208,13 @@ impl Sheet {
     }
 
     /// Rules that apply to an element, as `(important, order, weight, number)` to sort by.
-    fn find<'s>(&'s self, doc: &Document, places: &[Place], index: usize, hit: &mut impl FnMut(&'s Rule, u32)) {
+    fn find<'s>(
+        &'s self,
+        doc: &Document,
+        places: &[Place],
+        index: usize,
+        hit: &mut impl FnMut(&'s Rule, u32),
+    ) {
         let Some(element) = doc.element(index) else { return };
         let mut test = |list: &[u32]| {
             for &number in list {
@@ -236,7 +245,8 @@ impl Sheet {
 
 impl<'a> Sheets<'a> {
     pub fn new(book: &'a Book, page: (f32, f32)) -> Self {
-        let files: FxHashMap<&str, &[u8]> = book.resources.iter().map(|r| (r.path.as_str(), &r.data[..])).collect();
+        let files: FxHashMap<&str, &[u8]> =
+            book.resources.iter().map(|r| (r.path.as_str(), &r.data[..])).collect();
         let mut sheets = Sheets { files, usual: Arc::default(), read: FxHashMap::default(), page };
         sheets.usual = Arc::new(sheets.sheet(include_str!("default.css"), ""));
         for resource in book.resources.iter().filter(|r| r.is_stylesheet()) {
@@ -247,8 +257,13 @@ impl<'a> Sheets<'a> {
     }
 
     fn sheet(&self, css: &str, path: &str) -> Sheet {
-        let mut collector =
-            Collector { files: &self.files, path: path.to_owned(), depth: 0, page: self.page, sheet: Sheet::default() };
+        let mut collector = Collector {
+            files: &self.files,
+            path: path.to_owned(),
+            depth: 0,
+            page: self.page,
+            sheet: Sheet::default(),
+        };
         collector.read(css);
         collector.sheet.index()
     }
@@ -284,7 +299,7 @@ impl<'a> Sheets<'a> {
         let mut out = Styled { styles: vec![None; doc.nodes().len()], generated: FxHashMap::default() };
         let start = Style::default();
         let mut root_size = start.inherited.size;
-        let mut found: Vec<(Pseudo, (bool, bool, u16, u16, u16, usize, u32), &Rule)> = Vec::new();
+        let mut found: Vec<(Pseudo, Rank, &Rule)> = Vec::new();
         for (index, node) in doc.nodes().iter().enumerate() {
             let Node::Open(element) = node else { continue };
             let parent = match index {
@@ -309,11 +324,18 @@ impl<'a> Sheets<'a> {
             let own = doc.attribute(element, "style").map(inline).unwrap_or_default();
             let context = Context { parent, root_size, page: self.page };
             let mut style = Style::inside(parent);
-            if let Some(language) = doc.attribute(element, "lang").or_else(|| doc.attribute(element, "xml:lang")) {
+            if let Some(language) =
+                doc.attribute(element, "lang").or_else(|| doc.attribute(element, "xml:lang"))
+            {
                 style.inherited.language = Some(language.into());
             }
-            compute(&mut style, &context, found.iter().filter(|f| f.0 == Pseudo::None).map(|f| (f.1 .0, f.2)), &own);
-            attributes(&mut style, doc, index);
+            compute(
+                &mut style,
+                &context,
+                found.iter().filter(|f| f.0 == Pseudo::None).map(|f| (f.1 .0, f.2)),
+                &own,
+            );
+            attributes(&mut style, doc, &places, index);
             if index == 0 {
                 root_size = style.inherited.size;
             }
@@ -323,10 +345,16 @@ impl<'a> Sheets<'a> {
                     continue;
                 }
                 let mut inner = Style::inside(&style);
-                compute(&mut inner, &context, found.iter().filter(|f| f.0 == pseudo).map(|f| (f.1 .0, f.2)), &[]);
+                compute(
+                    &mut inner,
+                    &context,
+                    found.iter().filter(|f| f.0 == pseudo).map(|f| (f.1 .0, f.2)),
+                    &[],
+                );
                 let shown = inner.display != Display::None
                     && !inner.out_of_flow
-                    && (pseudo == Pseudo::FirstLetter || inner.content.as_ref().is_some_and(|c| !c.is_empty()));
+                    && (pseudo == Pseudo::FirstLetter
+                        || inner.content.as_ref().is_some_and(|c| !c.is_empty()));
                 if shown {
                     out.generated.insert((index as u32, pseudo), Arc::new(inner));
                 }
@@ -377,11 +405,35 @@ impl Style {
 }
 
 /// What a few attributes still say about layout.
-fn attributes(style: &mut Style, doc: &Document, index: usize) {
+fn attributes(style: &mut Style, doc: &Document, places: &[Place], index: usize) {
+    let styled = style.border.iter().any(|b| b.size() > 0.0);
     let Some(element) = doc.element(index) else { return };
     let hidden = doc.attribute(element, "hidden").is_some()
         || doc.attribute(element, "aria-hidden") == Some("true") && style.transparent;
     if hidden {
         style.display = Display::None;
+    }
+    let get = |index: usize, name: &str| doc.element(index).and_then(|e| doc.attribute(e, name));
+    match doc.name(element) {
+        "ol" | "li" if doc.attribute(element, "type").is_some() => {
+            style.inherited.marker = match doc.attribute(element, "type") {
+                Some("a") => Marker::LowerAlpha,
+                Some("A") => Marker::UpperAlpha,
+                Some("i") => Marker::LowerRoman,
+                Some("I") => Marker::UpperRoman,
+                Some("1") => Marker::Decimal,
+                _ => style.inherited.marker,
+            }
+        }
+        "td" | "th" if !styled => {
+            let mut at = index;
+            while at != 0 && doc.element(at).is_some_and(|e| doc.name(e) != "table") {
+                at = places[at].parent as usize;
+            }
+            if get(at, "border").is_some_and(|b| !matches!(b.trim(), "0" | "none")) {
+                style.border = [Border { width: 0.5, line: Line::Solid, color: None }; 4];
+            }
+        }
+        _ => {}
     }
 }

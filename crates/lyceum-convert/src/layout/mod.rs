@@ -1,7 +1,7 @@
 //! Sets a book in type: styles, lines, blocks and pages, without knowing what
 //! file they will end in.
-pub(crate) mod fonts;
 mod flow;
+pub(crate) mod fonts;
 pub(crate) mod galley;
 mod lines;
 mod math;
@@ -45,10 +45,12 @@ impl Paper {
     /// Within what can be printed or read.
     pub(crate) fn checked(&self) -> Paper {
         let usual = Paper::default();
-        let sane = |n: f32, least: f32, most: f32, or: f32| if n.is_finite() { n.clamp(least, most) } else { or };
+        let sane =
+            |n: f32, least: f32, most: f32, or: f32| if n.is_finite() { n.clamp(least, most) } else { or };
         let width = sane(self.width, 72.0, 14_400.0, usual.width);
         let height = sane(self.height, 72.0, 14_400.0, usual.height);
-        let margin = |side: usize, whole: f32| sane(self.margins[side], 0.0, 0.4 * whole, usual.margins[side]);
+        let margin =
+            |side: usize, whole: f32| sane(self.margins[side], 0.0, 0.4 * whole, usual.margins[side]);
         Paper {
             width,
             height,
@@ -78,6 +80,8 @@ pub(crate) struct Setting {
     scale: f32,
     room: (f32, f32),
     language: Option<Arc<str>>,
+    /// Letters kept out of sight, like the words behind a scanned page.
+    pub hidden: usize,
 }
 
 impl Setting {
@@ -89,8 +93,9 @@ impl Setting {
         let sheets = Sheets::new(book, room);
         let styled: Vec<Styled> = book.chapters.par_iter().map(|c| sheets.apply(c)).collect();
         let letters = book.chapters.par_iter().zip(&styled).map(|(c, s)| letters(c, s));
-        let (text, sizes) = letters.reduce(Default::default, |mut a, b| {
+        let (text, sizes, hidden) = letters.reduce(Default::default, |mut a, b| {
             a.0.extend(b.0);
+            a.2 += b.2;
             for (size, count) in b.1 {
                 *a.1.entry(size).or_default() += count;
             }
@@ -99,7 +104,8 @@ impl Setting {
         // The size most letters have becomes the size asked for.
         let usual = sizes.iter().max_by_key(|s| (s.1, s.0)).map_or(style::MEDIUM, |s| *s.0 as f32 / 100.0);
         let scale = (paper.font_size / usual).clamp(0.2, 5.0);
-        let files: FxHashMap<&str, &Vec<u8>> = book.resources.iter().map(|r| (r.path.as_str(), &r.data)).collect();
+        let files: FxHashMap<&str, &Vec<u8>> =
+            book.resources.iter().map(|r| (r.path.as_str(), &r.data)).collect();
         let resource = |path: &str| files.get(path).map(|d| Arc::new(d.to_vec()));
         let faces = sheets.faces(book);
         let shelf = Shelf::new(&faces, resource, supplied, &text, &book.metadata.languages);
@@ -111,6 +117,7 @@ impl Setting {
             scale,
             room: (room.0 / scale, room.1 / scale),
             language: book.metadata.languages.first().map(|l| l.as_str().into()),
+            hidden,
         }
     }
 
@@ -122,7 +129,14 @@ impl Setting {
         numbers.par_iter().map(one).collect()
     }
 
-    fn sheet(&self, chapter: &Chapter, number: usize, fonts: &fonts::Fonts, book: &Book, paper: &Paper) -> Sheet {
+    fn sheet(
+        &self,
+        chapter: &Chapter,
+        number: usize,
+        fonts: &fonts::Fonts,
+        book: &Book,
+        paper: &Paper,
+    ) -> Sheet {
         let body = tree::build(chapter, &self.styled[number], &self.targets[number]);
         let mut context = flow::Context {
             shaper: shape::Shaper::new(fonts),
@@ -136,10 +150,12 @@ impl Setting {
         let mut flow = flow::Flow::new(&mut context, 0);
         flow.block(&body, 0.0, self.room.0);
         let galley = flow.finish(false);
-        let cover = |source: &Source| matches!(source, Source::File(p) if book.cover.as_deref() == Some(&**p));
+        let cover =
+            |source: &Source| matches!(source, Source::File(p) if book.cover.as_deref() == Some(&**p));
         let mut bleed = None;
         if let Some((source, alt)) = alone {
-            let whole = number == 0 || cover(&source) || book.metadata.fixed_layout || chapter.viewport.is_some();
+            let whole =
+                number == 0 || cover(&source) || book.metadata.fixed_layout || chapter.viewport.is_some();
             if let Some(size) = self.pictures.size(&source).filter(|s| whole && s.0 > 150.0 && s.1 > 150.0) {
                 let height = paper.width * (size.1 / size.0).clamp(0.2, 5.0);
                 bleed = Some((source, alt, (paper.width, height)));
@@ -158,9 +174,12 @@ fn only_picture(body: &Block) -> Option<(Source, Arc<str>)> {
         match &at.content {
             Content::Blocks(blocks) if blocks.len() == 1 => at = &blocks[0],
             Content::Text(text) => {
-                let alone = text.objects.len() == 1 && text.text.chars().count() == 1 && text.floats.is_empty();
+                let alone =
+                    text.objects.len() == 1 && text.text.chars().count() == 1 && text.floats.is_empty();
                 return match text.objects.first().filter(|_| alone)? {
-                    Object::Picture(picture, _) => Some((picture.source.clone(), picture.alt.as_str().into())),
+                    Object::Picture(picture, _) => {
+                        Some((picture.source.clone(), picture.alt.as_str().into()))
+                    }
                     Object::Block(block) => only_picture(block),
                     _ => None,
                 };
@@ -170,11 +189,13 @@ fn only_picture(body: &Block) -> Option<(Source, Arc<str>)> {
     }
 }
 
-/// Characters of a chapter, and how many letters there are of each size.
-fn letters(chapter: &Chapter, styled: &Styled) -> (FxHashSet<char>, FxHashMap<u32, usize>) {
+/// Characters of a chapter, how many letters there are of each size, and how
+/// many are hidden though not left out.
+fn letters(chapter: &Chapter, styled: &Styled) -> (FxHashSet<char>, FxHashMap<u32, usize>, usize) {
     let doc = &chapter.document;
     let mut seen: FxHashSet<char> = FxHashSet::default();
     let mut sizes: FxHashMap<u32, usize> = FxHashMap::default();
+    let mut hidden = 0;
     let mut open = vec![];
     for (index, node) in doc.nodes().iter().enumerate() {
         match node {
@@ -184,6 +205,9 @@ fn letters(chapter: &Chapter, styled: &Styled) -> (FxHashSet<char>, FxHashMap<u3
                 let Some(&parent) = open.last() else { continue };
                 let style = styled.get(parent);
                 if style.is_hidden() {
+                    if style.display != style::Display::None {
+                        hidden += doc.text(text).chars().filter(|c| c.is_alphanumeric()).count();
+                    }
                     continue;
                 }
                 let mut count = 0;
@@ -203,7 +227,7 @@ fn letters(chapter: &Chapter, styled: &Styled) -> (FxHashSet<char>, FxHashMap<u3
             Node::Removed => {}
         }
     }
-    (seen, sizes)
+    (seen, sizes, hidden)
 }
 
 /// Ids that the book points to, for each chapter.
@@ -224,7 +248,9 @@ fn targets(book: &Book) -> Vec<FxHashSet<String>> {
         let doc = &chapter.document;
         for node in doc.nodes() {
             if let Node::Open(element) = node {
-                doc.attributes(element).filter(|a| a.0 == "href" || a.0 == "xlink:href").for_each(|a| add(a.1));
+                doc.attributes(element)
+                    .filter(|a| a.0 == "href" || a.0 == "xlink:href")
+                    .for_each(|a| add(a.1));
             }
         }
     }

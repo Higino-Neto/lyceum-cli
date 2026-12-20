@@ -78,8 +78,12 @@ pub(super) fn places(doc: &Document) -> Vec<Place> {
         let mut count = 0;
         for (i, _) in doc.children(parent) {
             count += 1;
-            places[i] =
-                Place { parent: parent as u32, previous: previous.unwrap_or(i) as u32, number: count, from_end: 0 };
+            places[i] = Place {
+                parent: parent as u32,
+                previous: previous.unwrap_or(i) as u32,
+                number: count,
+                from_end: 0,
+            };
             previous = Some(i);
         }
         for (i, _) in doc.children(parent) {
@@ -223,7 +227,9 @@ impl<'a> Reader<'a> {
 }
 
 fn attribute(inside: &str) -> Option<(String, Test, String)> {
-    let clean = |name: &str| name.trim().trim_start_matches("*|").replace('|', ":").replace('\\', "").to_ascii_lowercase();
+    let clean = |name: &str| {
+        name.trim().trim_start_matches("*|").replace('|', ":").replace('\\', "").to_ascii_lowercase()
+    };
     let Some(at) = inside.find('=') else {
         return Some((clean(inside), Test::Exists, String::new()));
     };
@@ -405,12 +411,18 @@ mod tests {
 
     #[test]
     fn matches_like_a_browser() {
-        let doc = parse_xml("<r><a class='x y' id='i'/><b><c epub-type='t u'/></b><b/><d href='/z.x'/></r>").unwrap();
+        let doc = parse_xml("<r><a class='x y' id='i'/><b><c epub-type='t u'/></b><b/><d href='/z.x'/></r>")
+            .unwrap();
         let places = places(&doc);
         let hits = |text: &str| {
             let selector = Selector::parse(text)?;
             let hit = |i: &usize| doc.element(*i).is_some() && selector.matches(&doc, &places, *i);
-            Some((0..doc.nodes().len()).filter(hit).map(|i| doc.name(doc.element(i).unwrap())).collect::<String>())
+            Some(
+                (0..doc.nodes().len())
+                    .filter(hit)
+                    .map(|i| doc.name(doc.element(i).unwrap()))
+                    .collect::<String>(),
+            )
         };
         for (text, wanted) in [
             ("a", "a"),

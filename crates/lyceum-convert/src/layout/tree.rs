@@ -1,7 +1,5 @@
 //! From a styled document to nested boxes: blocks of blocks, and blocks of text.
-use super::style::{
-    Display, Kept, Length, Marker, Side, Style, Styled, Transform, Vertical,
-};
+use super::style::{Display, Kept, Length, Marker, Side, Style, Styled, Transform, Vertical};
 use crate::book::{Chapter, Document, Element, Namespace, Node};
 use crate::markup::{write_nodes, Output, Rewrite};
 use rustc_hash::FxHashSet;
@@ -117,7 +115,12 @@ struct Builder<'a> {
     styled: &'a Styled,
     /// Ids that some link leads to; the others do not matter.
     targets: &'a FxHashSet<String>,
+    depth: usize,
 }
+
+/// Elements deeper than this lose their boxes, not their text. Real books stay
+/// far below; a broken file may not.
+const MAX_DEPTH: usize = 90;
 
 /// State handed down through inline elements.
 #[derive(Clone)]
@@ -141,7 +144,7 @@ struct Pile {
 pub(crate) fn build(chapter: &Chapter, styled: &Styled, targets: &FxHashSet<String>) -> Block {
     let doc = &chapter.document;
     let body = doc.body();
-    let mut builder = Builder { doc, styled, targets };
+    let mut builder = Builder { doc, styled, targets, depth: 0 };
     let mut style = (**styled.get(body)).clone();
     // The page has its own margins.
     style.margin = Style::default().margin;
@@ -199,7 +202,8 @@ impl Paragraph {
     }
 
     fn is_blank(&self) -> bool {
-        self.objects.is_empty() && self.text.trim_matches([' ', '\n', '\t', '\u{200b}', '\u{feff}']).is_empty()
+        self.objects.is_empty()
+            && self.text.trim_matches([' ', '\n', '\t', '\u{200b}', '\u{feff}']).is_empty()
     }
 
     /// Cuts the spaces nobody sees at the end.
@@ -315,8 +319,13 @@ impl Builder<'_> {
         } else {
             let mut text = Paragraph::default();
             text.push(&content, &inner);
-            let made =
-                Block { style: style.clone(), content: Content::Text(text), anchors: vec![], marker: None, role: None };
+            let made = Block {
+                style: style.clone(),
+                content: Content::Text(text),
+                anchors: vec![],
+                marker: None,
+                role: None,
+            };
             pile.push(made, block);
         }
     }
@@ -334,7 +343,11 @@ impl Builder<'_> {
             style: style.clone(),
             link: outer.link.clone(),
             raise: outer.raise + shift,
-            background: if style.display == Display::Inline { style.background.or(outer.background) } else { None },
+            background: if style.display == Display::Inline {
+                style.background.or(outer.background)
+            } else {
+                None
+            },
         }
     }
 
@@ -348,8 +361,20 @@ impl Builder<'_> {
             match &doc.nodes()[at] {
                 Node::Text(text) => self.text(doc.text(text), inline, pile),
                 Node::Open(child) => {
-                    self.element(at, child, inline, pile, block, &mut counter);
-                    at = child.close as usize;
+                    if self.depth < MAX_DEPTH {
+                        self.depth += 1;
+                        self.element(at, child, inline, pile, block, &mut counter);
+                        self.depth -= 1;
+                        at = child.close as usize;
+                    } else if self.styled.get(at).is_hidden() {
+                        at = child.close as usize;
+                    } else {
+                        // From here on, one after the other.
+                        pile.open.anchors.extend(self.anchor(child).map(|a| (pile.open.text.len(), a)));
+                        if !self.styled.get(at).is_inline() {
+                            pile.flush(block);
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -481,7 +506,9 @@ impl Builder<'_> {
         let mut inner = self.inner(&style, inline);
         pile.open.anchors.extend(self.anchor(element).map(|a| (pile.open.text.len(), a)));
         if self.doc.name(element) == "a" {
-            if let Some(href) = self.doc.attribute(element, "href").or_else(|| self.doc.attribute(element, "xlink:href")) {
+            if let Some(href) =
+                self.doc.attribute(element, "href").or_else(|| self.doc.attribute(element, "xlink:href"))
+            {
                 inner.link = Some(href.into());
             }
         }
@@ -537,7 +564,13 @@ impl Builder<'_> {
         if style.display == Display::Table {
             let table = self.table(index);
             let anchors = self.anchor(element).into_iter().collect();
-            let made = Block { style, content: Content::Table(table), anchors, marker: None, role: Some(Role::Table) };
+            let made = Block {
+                style,
+                content: Content::Table(table),
+                anchors,
+                marker: None,
+                role: Some(Role::Table),
+            };
             self.place(made, pile, block);
             return;
         }
@@ -650,7 +683,10 @@ impl Builder<'_> {
                     let mut letter = Paragraph::default();
                     letter.push(&rest[start..end], &inner);
                     let content = Content::Text(letter);
-                    pile.push(Block { style, content, anchors: vec![], marker: None, role: None }, &inline.style);
+                    pile.push(
+                        Block { style, content, anchors: vec![], marker: None, role: None },
+                        &inline.style,
+                    );
                 }
                 rest = &rest[end..];
             }
@@ -685,13 +721,27 @@ impl Builder<'_> {
     /// An SVG inside the text. The common one only wraps a picture.
     fn drawing(&self, index: usize, element: &Element) -> Picture {
         let doc = self.doc;
-        let shapes = ["path", "rect", "text", "circle", "line", "polygon", "polyline", "ellipse", "use", "foreignObject"];
+        let shapes = [
+            "path",
+            "rect",
+            "text",
+            "circle",
+            "line",
+            "polygon",
+            "polyline",
+            "ellipse",
+            "use",
+            "foreignObject",
+        ];
         let mut images = doc.descendants(index).filter(|(_, e)| doc.name(e) == "image");
         let only = images.next().filter(|_| images.next().is_none());
         let plain = doc.descendants(index).all(|(_, e)| !shapes.contains(&doc.name(e)));
-        let alt = |e: &Element| doc.attribute(e, "aria-label").or_else(|| doc.attribute(e, "alt")).unwrap_or("").to_owned();
+        let alt = |e: &Element| {
+            doc.attribute(e, "aria-label").or_else(|| doc.attribute(e, "alt")).unwrap_or("").to_owned()
+        };
         if let Some((_, image)) = only.filter(|_| plain) {
-            let href = doc.attribute(image, "xlink:href").or_else(|| doc.attribute(image, "href")).unwrap_or("");
+            let href =
+                doc.attribute(image, "xlink:href").or_else(|| doc.attribute(image, "href")).unwrap_or("");
             if let Some(path) = href.strip_prefix('/') {
                 return Picture {
                     source: Source::File(path.into()),
@@ -706,7 +756,12 @@ impl Builder<'_> {
         let mut out = Output::default();
         write_nodes(doc, index..element.close as usize + 1, &mut out, &mut Whole);
         let svg = String::from_utf8(out.bytes).unwrap_or_default();
-        Picture { source: Source::Drawing(svg.into()), alt: alt(element), width: Length::Auto, height: Length::Auto }
+        Picture {
+            source: Source::Drawing(svg.into()),
+            alt: alt(element),
+            width: Length::Auto,
+            height: Length::Auto,
+        }
     }
 
     fn table(&mut self, index: usize) -> Table {
@@ -723,7 +778,10 @@ impl Builder<'_> {
         let around = self.styled.get(parent).clone();
         for (index, element) in children {
             let style = self.styled.get(index).clone();
-            if !matches!(style.display, Display::None | Display::Cell) && !loose.is_empty() && style.display != Display::Inline {
+            if !matches!(style.display, Display::None | Display::Cell)
+                && !loose.is_empty()
+                && style.display != Display::Inline
+            {
                 table.push_loose(&mut loose, &around, group);
             }
             match style.display {
@@ -759,7 +817,11 @@ impl Builder<'_> {
 
     fn cell(&mut self, index: usize, element: &Element, style: Arc<Style>) -> Cell {
         let span = |name: &str, most: usize| {
-            self.doc.attribute(element, name).and_then(|v| v.trim().parse().ok()).unwrap_or(1usize).clamp(1, most)
+            self.doc
+                .attribute(element, name)
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(1usize)
+                .clamp(1, most)
         };
         let (columns, rows) = (span("colspan", 200), span("rowspan", 2000));
         let head = self.doc.name(element) == "th";
@@ -798,7 +860,9 @@ impl Block {
     /// Makes all the text inside lead somewhere.
     fn link(&mut self, to: &Arc<str>) {
         match &mut self.content {
-            Content::Text(text) => text.spans.iter_mut().for_each(|s| s.link = s.link.take().or(Some(to.clone()))),
+            Content::Text(text) => {
+                text.spans.iter_mut().for_each(|s| s.link = s.link.take().or(Some(to.clone())))
+            }
             Content::Blocks(blocks) => blocks.iter_mut().for_each(|b| b.link(to)),
             Content::Table(table) => {
                 let cells = table.rows.iter_mut().flat_map(|r| &mut r.cells);
@@ -865,7 +929,9 @@ fn marker(kind: Marker, n: i32) -> String {
         Marker::UpperAlpha => letters(b'A', 26),
         Marker::LowerRoman => roman(n).to_lowercase(),
         Marker::UpperRoman => roman(n),
-        Marker::LowerGreek if (1..=24).contains(&n) => "αβγδεζηθικλμνξοπρστυφχψω".chars().nth(n as usize - 1).into_iter().collect(),
+        Marker::LowerGreek if (1..=24).contains(&n) => {
+            "αβγδεζηθικλμνξοπρστυφχψω".chars().nth(n as usize - 1).into_iter().collect()
+        }
         _ => String::new(),
     };
     if counted.is_empty() {
@@ -880,8 +946,19 @@ fn roman(mut n: i32) -> String {
         return String::new();
     }
     let parts = [
-        (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"),
-        (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
     ];
     let mut out = String::new();
     for (value, text) in parts {
@@ -899,7 +976,13 @@ mod tests {
 
     #[test]
     fn numbers_items() {
-        let all = [Marker::Decimal, Marker::LowerAlpha, Marker::UpperRoman, Marker::LeadingZero, Marker::LowerGreek];
+        let all = [
+            Marker::Decimal,
+            Marker::LowerAlpha,
+            Marker::UpperRoman,
+            Marker::LeadingZero,
+            Marker::LowerGreek,
+        ];
         assert_eq!(all.map(|m| marker(m, 28)), ["28.", "ab.", "XXVIII.", "28.", "28."]);
         assert_eq!(all.map(|m| marker(m, 4)), ["4.", "d.", "IV.", "04.", "δ."]);
         assert_eq!(marker(Marker::LowerAlpha, 0), "0.");

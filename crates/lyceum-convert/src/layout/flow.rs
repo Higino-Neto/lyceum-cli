@@ -71,6 +71,8 @@ pub(super) struct Flow<'c, 'a> {
     glued: bool,
     bullet: Option<Bullet>,
     anchors: Vec<Arc<str>>,
+    /// Style of the text a float stands in.
+    around: Option<Arc<Style>>,
     pub part: u32,
 }
 
@@ -89,6 +91,7 @@ impl<'c, 'a> Flow<'c, 'a> {
             glued: true,
             bullet: None,
             anchors: Vec::new(),
+            around: None,
             part,
         }
     }
@@ -121,7 +124,13 @@ impl<'c, 'a> Flow<'c, 'a> {
         self.margin = (0.0, 0.0);
         if !self.glued || self.forced {
             let together = self.whole.contains(&true);
-            let cost = if self.keep { HEADING } else if together { TOGETHER } else { 0.0 };
+            let cost = if self.keep {
+                HEADING
+            } else if together {
+                TOGETHER
+            } else {
+                0.0
+            };
             self.out.gaps.push(Gap { end, start: self.y, cost, forced: self.forced && end > 0.0 });
         }
         (self.keep, self.forced, self.glued) = (false, false, false);
@@ -183,7 +192,8 @@ impl<'c, 'a> Flow<'c, 'a> {
         // Margins made for a large page leave some room for the text.
         let least = (0.35 * width).min(8.0 * style.inherited.size);
         if width - left.max(0.0) - right.max(0.0) - around < least {
-            let shrink = ((width - around - least) / (left.max(0.0) + right.max(0.0)).max(0.01)).clamp(0.0, 1.0);
+            let shrink =
+                ((width - around - least) / (left.max(0.0) + right.max(0.0)).max(0.01)).clamp(0.0, 1.0);
             left *= shrink;
             right *= shrink;
         }
@@ -231,7 +241,11 @@ impl<'c, 'a> Flow<'c, 'a> {
         let content_x = box_x + edges[LEFT];
         let start = self.y;
         match &block.content {
-            Content::Blocks(blocks) => blocks.iter().for_each(|b| self.block(b, content_x, inner)),
+            Content::Blocks(blocks) => {
+                let outer = self.around.replace(block.style.clone());
+                blocks.iter().for_each(|b| self.block(b, content_x, inner));
+                self.around = outer;
+            }
             Content::Text(text) => self.text(text, style, content_x, inner),
             Content::Table(table) => self.table(table, block, content_x, inner, left, right),
         }
@@ -239,7 +253,7 @@ impl<'c, 'a> Flow<'c, 'a> {
             // An item with nothing to hang the number from.
             self.settle();
             let base = self.y + 0.9 * style.inherited.size;
-            self.hang(&bullet, base);
+            self.hang(&bullet, base, (self.y, self.y + line_height(style)));
             self.y += line_height(style);
         }
         let height = style.height.of(f32::NAN).or(style.min_height.of(f32::NAN)).filter(|h| h.is_finite());
@@ -304,23 +318,28 @@ impl<'c, 'a> Flow<'c, 'a> {
     pub fn extremes(&mut self, block: &Block, room: f32) -> (f32, f32) {
         let style = &block.style;
         let around = style.edge(LEFT, room) + style.edge(RIGHT, room);
-        let outside = around + style.margin[LEFT].or_zero(room).max(0.0) + style.margin[RIGHT].or_zero(room).max(0.0);
+        let outside =
+            around + style.margin[LEFT].or_zero(room).max(0.0) + style.margin[RIGHT].or_zero(room).max(0.0);
         if let Length::Points(width) = style.width {
             let width = if style.border_box { (width - around).max(0.0) } else { width };
             return (width + outside, width + outside);
         }
         let (least, most) = match &block.content {
             Content::Text(text) => {
-                let insets: Vec<ObjectSize> =
-                    text.objects.iter().map(|o| ObjectSize { width: self.object_extremes(o, room).1 }).collect();
+                let insets: Vec<ObjectSize> = text
+                    .objects
+                    .iter()
+                    .map(|o| ObjectSize { width: self.object_extremes(o, room).1 })
+                    .collect();
                 let measured = lines::measure(&mut self.context.shaper, text, style, &insets);
                 let (least, most) = measured.extremes();
                 let floats = text.floats.iter().map(|f| self.extremes(f, room).1).sum::<f32>();
                 (least, most + floats + style.inherited.indent.or_zero(0.0).max(0.0))
             }
-            Content::Blocks(blocks) => blocks.iter().map(|b| self.extremes(b, room)).fold((0.0f32, 0.0f32), |a, b| {
-                (a.0.max(b.0), a.1.max(b.1))
-            }),
+            Content::Blocks(blocks) => blocks
+                .iter()
+                .map(|b| self.extremes(b, room))
+                .fold((0.0f32, 0.0f32), |a, b| (a.0.max(b.0), a.1.max(b.1))),
             Content::Table(table) => self.table_extremes(table, style, room),
         };
         // Rounding must not break a line that was measured to fit.
@@ -341,7 +360,55 @@ impl<'c, 'a> Flow<'c, 'a> {
         }
     }
 
+    /// A large first letter, made as tall as the lines beside it.
+    fn initial(&mut self, block: &Block, x: f32, width: f32) -> bool {
+        let Content::Text(text) = &block.content else { return false };
+        let [span] = &text.spans[..] else { return false };
+        let plain = block.style.border.iter().all(|b| b.size() == 0.0) && block.style.background.is_none();
+        let short = text.objects.is_empty() && text.text.chars().count() <= 3;
+        let Some(around) = self.around.as_ref().filter(|a| {
+            plain
+                && short
+                && block.style.float == Side::Left
+                && span.style.inherited.size > 1.7 * a.inherited.size
+        }) else {
+            return false;
+        };
+        let pitch = line_height(around);
+        let capital = |flow: &mut Self, style: &Style| {
+            let choice = flow.context.shaper.choices(&style.inherited)[0];
+            flow.context.shaper.fonts.list[choice.font as usize].capital
+        };
+        let around = around.clone();
+        let small = capital(self, &around) * around.inherited.size;
+        let large = capital(self, &span.style);
+        let lines = ((large * span.style.inherited.size - small) / pitch).round().clamp(1.0, 6.0) + 1.0;
+        let size = ((lines - 1.0) * pitch + small) / large;
+        let mut style = (*span.style).clone();
+        style.inherited.size = size;
+        style.inherited.indent = Length::ZERO;
+        let style = Arc::new(style);
+        let mut letter = Paragraph { text: text.text.clone(), ..Paragraph::default() };
+        letter.spans.push(super::tree::Span { style: style.clone(), raise: 0.0, ..span.clone() });
+        let measured = lines::measure(&mut self.context.shaper, &letter, &style, &[]);
+        let wide: f32 = measured.pieces.iter().map(|p| p.width).sum();
+        let top = self.settle();
+        let (from, _) = self.room(x, width, top, top + pitch);
+        let base = top + self.metrics(&around).0 + (lines - 1.0) * pitch;
+        let line = Line { start: 0, end: measured.pieces.len(), hyphen: false, last: true };
+        let bottom = top + lines * pitch;
+        self.draw_line(&letter, &measured.pieces, &line, from, base, (top, bottom), None, &mut []);
+        self.out.solids.push((top, bottom));
+        let edge = from + wide + 0.08 * size;
+        self.floats.push(Float { left: true, x0: from, x1: edge, top, bottom: bottom - 0.2 * pitch });
+        self.glued = true;
+        true
+    }
+
     fn float(&mut self, block: &Block, x: f32, width: f32) {
+        if self.initial(block, x, width) {
+            return;
+        }
         let style = &block.style;
         let outer = |side: usize| style.margin[side].or_zero(width);
         let around = style.edge(LEFT, width) + style.edge(RIGHT, width);
@@ -362,7 +429,12 @@ impl<'c, 'a> Flow<'c, 'a> {
             if to - from >= total - 0.1 {
                 break;
             }
-            let next = self.floats.iter().map(|f| f.bottom).filter(|b| *b > top + 0.01).fold(f32::INFINITY, f32::min);
+            let next = self
+                .floats
+                .iter()
+                .map(|f| f.bottom)
+                .filter(|b| *b > top + 0.01)
+                .fold(f32::INFINITY, f32::min);
             if !next.is_finite() {
                 break;
             }
@@ -439,7 +511,8 @@ impl<'c, 'a> Flow<'c, 'a> {
             Length::Points(p) if p > 0.0 => Some(p),
             _ => None,
         };
-        let height = points(style.height).or(if style.width == Length::Auto { points(picture.height) } else { None });
+        let height =
+            points(style.height).or(if style.width == Length::Auto { points(picture.height) } else { None });
         let (mut w, mut h) = match (width, height) {
             (Some(w), Some(h)) => (w, h),
             (Some(w), None) => (w, w * ratio),
@@ -471,15 +544,13 @@ impl<'c, 'a> Flow<'c, 'a> {
                 let part = match picture.alt.trim() {
                     "" => part,
                     _ => {
-                        self.context.parts.push(Part { role: Some(Role::Figure(Some(picture.alt.clone()))), parent: part });
+                        self.context
+                            .parts
+                            .push(Part { role: Some(Role::Figure(Some(picture.alt.clone()))), parent: part });
                         self.context.parts.len() as u32 - 1
                     }
                 };
-                let draw = Draw::Picture {
-                    x: side(LEFT),
-                    width,
-                    source: picture.source.clone(),
-                };
+                let draw = Draw::Picture { x: side(LEFT), width, source: picture.source.clone() };
                 galley.items.push(Item { top: side(TOP), bottom: side(TOP) + height, part, draw });
                 galley.height = side(TOP) + height + side(BOTTOM);
                 let ascent = galley.height;
@@ -533,7 +604,7 @@ impl<'c, 'a> Flow<'c, 'a> {
         Inset { width: wide, ascent, descent: galley.height - ascent, galley }
     }
 
-    fn hang(&mut self, bullet: &Bullet, base: f32) {
+    fn hang(&mut self, bullet: &Bullet, base: f32, reach: (f32, f32)) {
         let mut text = Paragraph::default();
         text.text = bullet.text.clone();
         let mut style = (*bullet.style).clone();
@@ -551,8 +622,7 @@ impl<'c, 'a> Flow<'c, 'a> {
         let away = 0.4 * style.inherited.size;
         let x = if style.inherited.rtl { bullet.edge + away } else { bullet.edge - away - width };
         let line = Line { start: 0, end: measured.pieces.len(), hyphen: false, last: true };
-        let size = style.inherited.size;
-        self.draw_line(&text, &measured.pieces, &line, x, base, (base - size, base + 0.3 * size), None, &mut vec![]);
+        self.draw_line(&text, &measured.pieces, &line, x, base, reach, None, &mut []);
     }
 
     pub fn text(&mut self, text: &Paragraph, style: &Style, x: f32, width: f32) {
@@ -573,7 +643,8 @@ impl<'c, 'a> Flow<'c, 'a> {
         let mut y = start;
         loop {
             let (from, to) = self.room(x, width, y, y + pitch);
-            let next = self.floats.iter().map(|f| f.bottom).filter(|b| *b > y + 0.01).fold(f32::INFINITY, f32::min);
+            let next =
+                self.floats.iter().map(|f| f.bottom).filter(|b| *b > y + 0.01).fold(f32::INFINITY, f32::min);
             if to - from >= least || !next.is_finite() {
                 break;
             }
@@ -652,12 +723,18 @@ impl<'c, 'a> Flow<'c, 'a> {
             let base = top + ascent;
             let (mut from, mut to) = if floating { self.room(x, width, top, bottom) } else { (x, x + width) };
             if number == 0 {
-                if i.rtl { to -= indent } else { from += indent }
+                if i.rtl {
+                    to -= indent
+                } else {
+                    from += indent
+                }
                 if let Some(bullet) = self.bullet.take() {
-                    self.hang(&bullet, base);
+                    self.hang(&bullet, base, (top, bottom));
                 }
             }
-            let end = lines.get(number + 1).map_or(usize::MAX, |l| pieces.get(l.start).map_or(usize::MAX, |p| p.start));
+            let end = lines
+                .get(number + 1)
+                .map_or(usize::MAX, |l| pieces.get(l.start).map_or(usize::MAX, |p| p.start));
             while let Some((_, id)) = anchors.next_if(|a| a.0 < end || number + 1 == count) {
                 self.push(top, top, Draw::Anchor(id.clone()));
             }
@@ -665,13 +742,18 @@ impl<'c, 'a> Flow<'c, 'a> {
                 + if line.hyphen { set.last().map_or(0.0, |p| 0.33 * p.size) } else { 0.0 };
             let slack = to - from - natural;
             let align = match i.align {
-                Align::Justify if line.last => i.align_last.filter(|a| *a != Align::Justify).unwrap_or(Align::Start),
+                Align::Justify if line.last => {
+                    i.align_last.filter(|a| *a != Align::Justify).unwrap_or(Align::Start)
+                }
                 other => other,
             };
             let mut stretch = None;
             let at = match lines::side(align, i.rtl) {
                 _ if (align == Align::Justify || i.align == Align::Justify && slack < 0.0)
-                    && self.justify(set, slack, to - from, &mut stretch) => from,
+                    && self.justify(set, slack, to - from, &mut stretch) =>
+                {
+                    from
+                }
                 Align::Right => from + slack,
                 Align::Center => from + slack / 2.0,
                 _ => from,
@@ -740,7 +822,7 @@ impl<'c, 'a> Flow<'c, 'a> {
         base: f32,
         (top, bottom): (f32, f32),
         stretch: Option<Stretch>,
-        insets: &mut Vec<Option<Inset>>,
+        insets: &mut [Option<Inset>],
     ) {
         let set = &pieces[line.start..line.end];
         let stretch = stretch.unwrap_or(Stretch { factor: 1.0, between: 0.0 });
@@ -792,7 +874,8 @@ impl<'c, 'a> Flow<'c, 'a> {
             for &p in &order[i..=last] {
                 let piece = &set[p];
                 let offset = (piece.start - start) as u32;
-                let drawn = if piece.kind == Kind::Space { piece.width * stretch.factor } else { piece.width };
+                let drawn =
+                    if piece.kind == Kind::Space { piece.width * stretch.factor } else { piece.width };
                 let letters = lines::clusters(&piece.shape).max(1) as f32;
                 let extra = (drawn - piece.shape.width * piece.size) / piece.size / letters;
                 let first_glyph = glyphs.len();
@@ -809,8 +892,13 @@ impl<'c, 'a> Flow<'c, 'a> {
             }
             let ends_line = !rtl && last + 1 == order.len() || rtl && i == 0;
             if line.hyphen && ends_line && !run_text.ends_with('-') {
-                let shape =
-                    self.context.shaper.shape("-", first.choice.font, false, super::style::Capitals::Normal, true);
+                let shape = self.context.shaper.shape(
+                    "-",
+                    first.choice.font,
+                    false,
+                    super::style::Capitals::Normal,
+                    true,
+                );
                 let at = run_text.len() as u32;
                 run_text.push('-');
                 let added = shape.glyphs.iter().map(|g| Glyph { start: at, end: at + 1, ..*g });
@@ -826,7 +914,11 @@ impl<'c, 'a> Flow<'c, 'a> {
             let base = base - span.raise;
             if let Some(color) = span.background {
                 let size = style.size;
-                self.push(base - 0.82 * size, base + 0.26 * size, Draw::Fill { x: from, width: x - from, color, radius: 0.0 });
+                self.push(
+                    base - 0.82 * size,
+                    base + 0.26 * size,
+                    Draw::Fill { x: from, width: x - from, color, radius: 0.0 },
+                );
             }
             let color = style.color;
             let font = &self.context.shaper.fonts.list[first.choice.font as usize];
@@ -888,7 +980,6 @@ impl<'c, 'a> Flow<'c, 'a> {
         self.out.append(galley, x, top, scale, true);
         self.y += height;
     }
-
 }
 
 /// Room left by the floats between two heights.

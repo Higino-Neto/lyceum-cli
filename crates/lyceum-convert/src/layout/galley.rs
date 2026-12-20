@@ -48,13 +48,35 @@ pub(crate) struct Item {
 pub(crate) enum Draw {
     /// Place kept for something behind what follows.
     Nothing,
-    Text { x: f32, base: f32, run: Arc<Run> },
+    Text {
+        x: f32,
+        base: f32,
+        run: Arc<Run>,
+    },
     /// Cut at the end of a page and continued on the next.
-    Fill { x: f32, width: f32, color: Color, radius: f32 },
+    Fill {
+        x: f32,
+        width: f32,
+        color: Color,
+        radius: f32,
+    },
     /// A line along the longer side of the box.
-    Stroke { x: f32, width: f32, color: Color, line: Line },
-    Picture { x: f32, width: f32, source: Source },
-    Link { x: f32, width: f32, to: Arc<str> },
+    Stroke {
+        x: f32,
+        width: f32,
+        color: Color,
+        line: Line,
+    },
+    Picture {
+        x: f32,
+        width: f32,
+        source: Source,
+    },
+    Link {
+        x: f32,
+        width: f32,
+        to: Arc<str>,
+    },
     Anchor(Arc<str>),
 }
 

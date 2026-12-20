@@ -1,7 +1,7 @@
 //! What a person would notice: text, links, contents, pictures, metadata.
 mod support;
 
-use lyceum_convert::book::Series;
+use lyceum_convert::book::{Node, Series};
 use lyceum_convert::{convert, read, write, Error, Format, Options, Warning};
 use support::{check, entry, kindle, page, sample, text_of, zip, CONTAINER};
 
@@ -70,7 +70,7 @@ fn epub_to_azw3_keeps_the_book() {
 
 #[test]
 fn the_same_input_gives_the_same_bytes() {
-    for format in [Format::Epub, Format::Azw3] {
+    for format in [Format::Epub, Format::Azw3, Format::Pdf] {
         let one = convert(&sample(), format, &Options::default()).unwrap();
         let two = convert(&sample(), format, &Options::default()).unwrap();
         assert!(one.data == two.data && one.sidecars == two.sidecars);
@@ -107,6 +107,9 @@ fn rough_books_convert_too() {
         read(&epub.data).unwrap();
         let azw3 = write(&book, Format::Azw3, &Options::default()).unwrap();
         kindle::read(&azw3.data);
+        let pdf = write(&book, Format::Pdf, &Options::default()).unwrap();
+        let blank = letters(&book).is_empty();
+        assert!(read(&pdf.data).is_ok() || blank);
         if !body.contains("http://example.org") {
             check::kindle_matches(&book, &kindle::read(&azw3.data));
         }
@@ -131,17 +134,122 @@ fn says_what_is_wrong() {
     assert_eq!(read(&data), Error::Protected);
 }
 
+const PROSE: &str = "<h1>Primeiro capítulo</h1>\
+    <p>O vento levou as folhas secas pela rua vazia, e ninguém, nem mesmo o velho guarda da esquina, \
+    parou para olhar o espetáculo que a tarde oferecia de graça a quem quisesse.</p>\
+    <p>Depois choveu. A água desceu pelas calhas, encheu os vasos esquecidos no quintal e deixou no ar \
+    aquele cheiro de terra molhada que todos conhecem, mas que poucos sabem descrever com palavras.</p>\
+    <p>— E agora? — perguntou a menina.</p>\
+    <ul><li>Esperar a chuva passar</li><li>Sair assim mesmo</li></ul>\
+    <table border='1'><tr><th>Dia</th><th>Chuva</th></tr><tr><td>Segunda</td><td>12 mm</td></tr></table>\
+    <h2>Outra parte</h2><p>Veja o <a href='https://example.org/'>sítio</a> e volte.</p>";
+
+/// Letters and digits only: line ends, hyphens and bullets do not count.
+fn letters(book: &lyceum_convert::book::Book) -> String {
+    let text: String = book.chapters.iter().map(|c| c.document.text_content(0)).collect();
+    text.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+#[test]
+fn epub_to_pdf_and_back_keeps_the_book() {
+    let (before, _) = read(&sample()).unwrap();
+    let pdf = convert(&sample(), Format::Pdf, &Options::default()).unwrap();
+    assert!(pdf.data.starts_with(b"%PDF-"));
+    let (after, _) = read(&pdf.data).unwrap();
+    assert_eq!(after.metadata.title, before.metadata.title);
+    assert_eq!(after.metadata.language(), "pt-BR");
+    assert_eq!(after.metadata.authors().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Ana Lima", "Rui Sá"]);
+    let titles = |b: &lyceum_convert::book::Book| b.toc.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(&after), titles(&before));
+    let count = |b, word| letters(b).matches(word).count();
+    assert_eq!(count(&after, "Eraumavezumdoistrês"), 1200);
+    for word in ["Vejaanotaofimawebenada", "Umanota", "FimVolta"] {
+        assert_eq!(count(&after, word), 1, "{word}");
+    }
+}
+
+#[test]
+fn paragraphs_survive_a_pdf() {
+    let data = rough(&page(PROSE));
+    let (before, _) = read(&data).unwrap();
+    let pdf = convert(&data, Format::Pdf, &Options::default()).unwrap();
+    let (after, _) = read(&pdf.data).unwrap();
+    assert_eq!(letters(&after), letters(&before));
+    let count = |book: &lyceum_convert::book::Book, name: &str| -> usize {
+        let documents = book.chapters.iter().map(|c| &c.document);
+        documents
+            .map(|d| d.nodes().iter().filter(|n| matches!(n, Node::Open(e) if d.name(e) == name)).count())
+            .sum()
+    };
+    for name in ["h1", "h2", "li", "td", "a"] {
+        assert_eq!(count(&after, name), count(&before, name), "{name}");
+    }
+    let has = |words: &str| {
+        let documents = after.chapters.iter().map(|c| &c.document);
+        documents.flat_map(|d| d.nodes().iter().enumerate().map(move |n| (d, n))).any(|(d, (i, n))| {
+            matches!(n, Node::Open(e) if d.name(e) == "p") && d.text_content(i).trim() == words
+        })
+    };
+    assert!(has("— E agora? — perguntou a menina."));
+}
+
+#[test]
+fn formulas_are_drawn() {
+    let math = "<p>a</p><math xmlns='http://www.w3.org/1998/Math/MathML' display='block'><mfrac><msqrt><mn>7351</mn></msqrt>\
+                <mrow><mo>(</mo><mtable><mtr><mtd><mn>1</mn></mtd></mtr><mtr><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn>\
+                </mtd></mtr></mtable><mo>)</mo></mrow></mfrac></math><p>b</p>";
+    let deep = format!(
+        "<math xmlns='http://www.w3.org/1998/Math/MathML'>{}<mn>1</mn>{}</math>",
+        "<msqrt>".repeat(400),
+        "</msqrt>".repeat(400)
+    );
+    let with = convert(&rough(&page(math)), Format::Pdf, &Options::default()).unwrap();
+    assert!(!with
+        .warnings
+        .iter()
+        .any(|w| matches!(w, Warning::Unsupported { .. } | Warning::Removed { .. })));
+    convert(&rough(&page(&deep)), Format::Pdf, &Options::default()).unwrap();
+}
+
+#[test]
+fn pages_have_the_size_asked_for() {
+    let mut options = Options::default();
+    options.paper.width = 300.0;
+    options.paper.height = 400.0;
+    options.paper.margins = [f32::NAN, -5.0, 1e9, 20.0];
+    let pdf = convert(&rough(&page(PROSE)), Format::Pdf, &options).unwrap().data;
+    let pdf = String::from_utf8_lossy(&pdf);
+    assert!(pdf.contains("/MediaBox[0 0 300 400]"));
+}
+
+#[test]
+fn text_hidden_behind_a_picture_is_reported() {
+    let body = "<img src='a.png' alt=''/><p style='position:absolute;width:1px;height:1px;clip:rect(0 0 0 0)'>oculto</p>";
+    let result = convert(&rough(&page(body)), Format::Pdf, &Options::default()).unwrap();
+    assert!(result.warnings.contains(&Warning::Removed { what: "hidden letters".into(), count: 6 }));
+}
+
 /// Whatever the bytes, the answer is a book or an error.
 #[test]
-fn damaged_files_never_panic() {
-    let good = sample();
+fn damaged_epubs_never_panic() {
+    damage(&sample(), 300, &[Format::Epub, Format::Azw3]);
+    damage(&sample(), 12, &[Format::Pdf]);
+}
+
+#[test]
+fn damaged_pdfs_never_panic() {
+    let good = convert(&rough(&page(PROSE)), Format::Pdf, &Options::default()).unwrap().data;
+    damage(&good, 40, &[Format::Epub]);
+}
+
+fn damage(good: &[u8], rounds: usize, formats: &[Format]) {
     let mut noise = 7u32;
     let mut random = |below: usize| {
         noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (noise >> 8) as usize % below
     };
-    for round in 0..300 {
-        let mut data = good.clone();
+    for round in 0..rounds {
+        let mut data = good.to_vec();
         for _ in 0..1 + round % 12 {
             let at = random(data.len());
             match random(4) {
@@ -152,8 +260,8 @@ fn damaged_files_never_panic() {
             }
         }
         if let Ok((book, _)) = read(&data) {
-            for format in [Format::Epub, Format::Azw3] {
-                write(&book, format, &Options::default()).unwrap();
+            for format in formats {
+                write(&book, *format, &Options::default()).unwrap();
             }
         }
     }

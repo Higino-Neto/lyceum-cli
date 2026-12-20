@@ -60,6 +60,8 @@ pub(crate) struct Font<'a> {
     pub ascent: f32,
     pub descent: f32,
     pub x_height: f32,
+    /// Height of capital letters.
+    pub capital: f32,
     pub underline: (f32, f32),
     small_capitals: bool,
     weight_axis: Option<f32>,
@@ -172,7 +174,8 @@ impl Shelf {
                 }
             }
             let Some((_, id)) = best else { return };
-            let Some(source) = database.with_face_data(id, |data, index| filler(Arc::new(data.to_vec()), index, false))
+            let Some(source) =
+                database.with_face_data(id, |data, index| filler(Arc::new(data.to_vec()), index, false))
             else {
                 return;
             };
@@ -288,17 +291,22 @@ fn unwrap_woff(data: &[u8]) -> Option<Vec<u8>> {
 /// Whether a font has what is needed to measure and to embed it.
 fn usable(source: &Source) -> bool {
     let Ok(face) = ttf_parser::Face::parse(&source.data, source.index) else { return false };
-    let outlines = face.tables().glyf.is_some() || face.tables().cff.is_some() || face.tables().cff2.is_some();
-    outlines && face.number_of_glyphs() > 1 && (' '..'\u{ffff}').any(|c| face.glyph_index(c).is_some_and(|g| g.0 > 0))
+    let outlines =
+        face.tables().glyf.is_some() || face.tables().cff.is_some() || face.tables().cff2.is_some();
+    outlines
+        && face.number_of_glyphs() > 1
+        && (' '..'\u{ffff}').any(|c| face.glyph_index(c).is_some_and(|g| g.0 > 0))
 }
 
 impl<'a> Font<'a> {
     fn new(source: &'a Source, number: usize) -> Option<Self> {
         let mut face = rustybuzz::Face::from_slice(&source.data, source.index)?;
         let weight = rustybuzz::ttf_parser::Tag::from_bytes(b"wght");
-        let weight_axis = face.variation_axes().into_iter().find(|a| a.tag == weight).map(|a| {
-            400f32.clamp(a.min_value, a.max_value)
-        });
+        let weight_axis = face
+            .variation_axes()
+            .into_iter()
+            .find(|a| a.tag == weight)
+            .map(|a| 400f32.clamp(a.min_value, a.max_value));
         if let Some(value) = weight_axis {
             face.set_variations(&[rustybuzz::Variation { tag: weight, value }]);
         }
@@ -309,12 +317,26 @@ impl<'a> Font<'a> {
             (ascent, descent) = (0.9, 0.25);
         }
         let x_height = face.x_height().filter(|h| *h > 0).map_or(0.45, |h| h as f32 * scale);
+        let capital = face.capital_height().filter(|h| *h > 0).map_or(0.66, |h| h as f32 * scale);
         let underline = face.underline_metrics().map_or((-0.1, 0.05), |m| {
             (m.position as f32 * scale, (m.thickness as f32 * scale).clamp(0.02, 0.1))
         });
-        let small_capitals =
-            face.tables().gsub.is_some_and(|t| t.features.into_iter().any(|f| f.tag == Tag::from_bytes(b"smcp")));
-        Some(Font { face, source: number, scale, ascent, descent, x_height, underline, small_capitals, weight_axis })
+        let small_capitals = face
+            .tables()
+            .gsub
+            .is_some_and(|t| t.features.into_iter().any(|f| f.tag == Tag::from_bytes(b"smcp")));
+        Some(Font {
+            face,
+            source: number,
+            scale,
+            ascent,
+            descent,
+            x_height,
+            capital,
+            underline,
+            small_capitals,
+            weight_axis,
+        })
     }
 
     pub fn has(&self, c: char) -> bool {
@@ -347,7 +369,8 @@ impl Fonts<'_> {
         let mut out: Vec<Choice> = Vec::new();
         let mut add = |fits: &dyn Fn(&Source) -> bool, whole: bool| {
             let candidates = self.list.iter().enumerate().filter(|(_, f)| fits(&self.shelf.fonts[f.source]));
-            let rank = |source: &Source| (source.italic != style.italic) as u8 * 2 + (source.bold != bold) as u8;
+            let rank =
+                |source: &Source| (source.italic != style.italic) as u8 * 2 + (source.bold != bold) as u8;
             let mut ranked: Vec<(u8, usize)> =
                 candidates.map(|(i, f)| (rank(&self.shelf.fonts[f.source]), i)).collect();
             ranked.sort_unstable();

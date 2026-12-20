@@ -1,13 +1,14 @@
 [package]
-name = "lyceum-convert-cli"
-description = "Command line for lyceum-convert"
+name = "lyceum-cli"
+description = "Converts e-books from the command line"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "lyceum-convert"
+name = "lyceum"
 path = "src/main.rs"
 
 [dependencies]

@@ -385,7 +385,7 @@ fn page_blocks(
     stops.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.y.total_cmp(&b.1.y)));
     let mut out = Vec::new();
     let mut from = 0;
-    let mut text = |from: usize, to: usize, out: &mut Vec<Block>| {
+    let text = |from: usize, to: usize, out: &mut Vec<Block>| {
         let mut kept: Vec<Line> =
             lines[from..to].iter().filter(|l| !captions.contains(&line_key(l))).cloned().collect();
         out.extend(blocks::blocks(&mut kept, habits, number));
@@ -502,10 +502,13 @@ fn first_title(blocks: &[Block]) -> String {
     title.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
 }
 
+/// A place on a page, and the block that is there.
+type Spot = (f32, f32, (usize, usize));
+
 /// Finds the block a place falls in.
 struct Destinations<'s> {
     /// For each page: top of the block, its size, its section and position.
-    pages: FxHashMap<usize, Vec<(f32, f32, (usize, usize))>>,
+    pages: FxHashMap<usize, Vec<Spot>>,
     sections: &'s [structure::Section],
 }
 

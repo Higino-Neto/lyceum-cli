@@ -90,8 +90,15 @@ pub fn remove(pages: &mut [Vec<Line>], heights: &[f32]) -> Vec<Option<String>> {
             .filter(|o| o.top == c.top && (o.y - c.y).abs() < 4.0 && (o.size - c.size).abs() < 0.5)
             .filter(|o| o.label == c.label || o.key == c.key && keeps_count(o, c));
         let twins: FxHashSet<usize> = twins.map(|o| o.page).collect();
+        // What the text itself repeats, like a refrain, is not furniture.
+        let refrain = || {
+            (c.page.saturating_sub(1)..(c.page + 2).min(pages.len())).any(|page| {
+                let inner = |i: usize| !by_page[page].iter().any(|&e| candidates[e].line == i);
+                pages[page].iter().enumerate().any(|(i, l)| inner(i) && label(l) == c.label)
+            })
+        };
         // Two lone pages may share a first line by chance; not three.
-        if twins.len() >= 2 {
+        if twins.len() >= 2 && !refrain() {
             matched.push(c);
         }
     }
@@ -152,8 +159,12 @@ fn candidate(page: usize, line: usize, y: f32, top: bool, rank: usize, gap: f32,
     let key = words.iter().map(|w| clean(w)).filter(|w| parse_number(w).is_none() && !w.is_empty());
     let key = key.collect::<Vec<_>>().join(" ").to_lowercase();
     // With its numbers: "Chapter 2" and "Chapter 3" are titles, not one running title.
-    let label = words.join(" ").to_lowercase();
+    let label = label(l);
     Candidate { page, line, y, top, rank, key, label, number, size: l.size, gap }
+}
+
+fn label(line: &Line) -> String {
+    line.text().split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
 fn parse_number(word: &str) -> Option<(Number, usize)> {

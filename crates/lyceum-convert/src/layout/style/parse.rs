@@ -1,7 +1,7 @@
 //! Turns a declaration into the change it makes to a [`Style`].
 use super::{
-    Align, Border, Break, Capitals, Color, Display, Family, Kept, Length, Line, LineHeight, Marker, Side, Spaces, Style,
-    Transform, Vertical, BOTTOM, LEFT, RIGHT, TOP,
+    Align, Border, Break, Capitals, Color, Display, Family, Kept, Length, Line, LineHeight, Marker, Side,
+    Spaces, Style, Transform, Vertical, BOTTOM, LEFT, RIGHT, TOP,
 };
 use crate::css::{split_commas, Declaration};
 use std::str::FromStr;
@@ -15,8 +15,10 @@ pub(super) struct Context<'a> {
     pub page: (f32, f32),
 }
 
+type Apply = Box<dyn Fn(&mut Style, &Context) + Send + Sync>;
+
 pub(super) struct Change {
-    apply: Box<dyn Fn(&mut Style, &Context) + Send + Sync>,
+    apply: Apply,
     pub important: bool,
     /// Sizes in `em` depend on this one.
     pub sets_size: bool,
@@ -92,7 +94,9 @@ fn copier(name: &str) -> Option<(Copy, bool)> {
         ($($field:tt)+) => { Some((|to, from| to.$($field)+ = from.$($field)+.clone(), false)) };
     }
     macro_rules! passed {
-        ($field:ident) => { Some((|to, from| to.inherited.$field = from.inherited.$field.clone(), true)) };
+        ($field:ident) => {
+            Some((|to, from| to.inherited.$field = from.inherited.$field.clone(), true))
+        };
     }
     match name {
         "font-size" => passed!(size),
@@ -198,8 +202,28 @@ fn four<T: std::marker::Copy>(value: &str, parse: impl Fn(&str) -> Option<T>) ->
 }
 
 const SANS: [&str; 22] = [
-    "sans", "arial", "helvetica", "verdana", "gotham", "futura", "calibri", "tahoma", "roboto", "lato", "avenir", "univers",
-    "franklin", "gill", "trebuchet", "segoe", "montserrat", "frutiger", "myriad", "optima", "opensans", "din",
+    "sans",
+    "arial",
+    "helvetica",
+    "verdana",
+    "gotham",
+    "futura",
+    "calibri",
+    "tahoma",
+    "roboto",
+    "lato",
+    "avenir",
+    "univers",
+    "franklin",
+    "gill",
+    "trebuchet",
+    "segoe",
+    "montserrat",
+    "frutiger",
+    "myriad",
+    "optima",
+    "opensans",
+    "din",
 ];
 
 fn families(value: &str) -> Option<Arc<[Family]>> {
@@ -218,7 +242,9 @@ fn families(value: &str) -> Option<Arc<[Family]>> {
         .flat_map(|family| {
             // A font the book does not bring: its kind says what can stand in for it.
             let kind = match &family {
-                Family::Named(n) if ["mono", "courier", "consolas", "menlo", "code"].iter().any(|k| n.contains(k)) => {
+                Family::Named(n)
+                    if ["mono", "courier", "consolas", "menlo", "code"].iter().any(|k| n.contains(k)) =>
+                {
                     Some(Family::Mono)
                 }
                 Family::Named(n) if SANS.iter().any(|k| n.replace(' ', "").contains(k)) => Some(Family::Sans),
@@ -298,7 +324,9 @@ pub(super) fn parse(list: &[Declaration]) -> Vec<Change> {
     for declaration in list {
         let mut value = declaration.value.trim();
         let mut important = false;
-        if let Some(at) = value.rfind('!').filter(|&at| value[at + 1..].trim().eq_ignore_ascii_case("important")) {
+        if let Some(at) =
+            value.rfind('!').filter(|&at| value[at + 1..].trim().eq_ignore_ascii_case("important"))
+        {
             important = true;
             value = value[..at].trim_end();
         }
@@ -381,8 +409,20 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
             sink.set(move |s, c| {
                 let parent = c.parent.inherited.weight;
                 s.inherited.weight = match weight {
-                    -1 => if parent < 600 { 700 } else { 900 },
-                    -2 => if parent > 600 { 400 } else { 300 },
+                    -1 => {
+                        if parent < 600 {
+                            700
+                        } else {
+                            900
+                        }
+                    }
+                    -2 => {
+                        if parent > 600 {
+                            400
+                        } else {
+                            300
+                        }
+                    }
                     w => w as u16,
                 }
             })
@@ -436,7 +476,8 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
                 return sink.set(|s, _| s.inherited.line_height = LineHeight::Normal);
             }
             if let Ok(factor) = value_lower.parse::<f32>() {
-                return sink.set(move |s, _| s.inherited.line_height = LineHeight::Factor(factor.clamp(0.0, 10.0)));
+                return sink
+                    .set(move |s, _| s.inherited.line_height = LineHeight::Factor(factor.clamp(0.0, 10.0)));
             }
             let raw = Raw::parse(value_lower).filter(|r| *r != Raw::Auto)?;
             sink.set(move |s, c| {
@@ -465,7 +506,8 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
         }
         "text-decoration" | "text-decoration-line" => {
             let has = |k: &str| words(value_lower).contains(&k);
-            let (under, strike, over, none) = (has("underline"), has("line-through"), has("overline"), has("none"));
+            let (under, strike, over, none) =
+                (has("underline"), has("line-through"), has("overline"), has("none"));
             sink.set(move |s, _| {
                 let i = &mut s.inherited;
                 if none {
@@ -506,7 +548,9 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
         "widows" | "orphans" => {
             let n: u8 = value_lower.parse().ok().filter(|n| *n > 0)?;
             let widows = name == "widows";
-            sink.set(move |s, _| *if widows { &mut s.inherited.widows } else { &mut s.inherited.orphans } = n.min(9))
+            sink.set(move |s, _| {
+                *if widows { &mut s.inherited.widows } else { &mut s.inherited.orphans } = n.min(9)
+            })
         }
         "list-style-type" | "list-style" | "list-style-position" => {
             for word in words(value_lower) {
@@ -572,7 +616,9 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
             sink.set(move |s, _| s.out_of_flow = out)
         }
         "clip" | "clip-path" => {
-            let clipped = value_lower.contains("rect(0") || value_lower.contains("inset(50%") || value_lower.contains("inset(100%");
+            let clipped = value_lower.contains("rect(0")
+                || value_lower.contains("inset(50%")
+                || value_lower.contains("inset(100%");
             sink.set(move |s, _| s.clipped |= clipped)
         }
         "left" | "top" | "right" => {
@@ -615,7 +661,8 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
                 "bottom" | "text-bottom" => Vertical::Bottom,
                 _ => {
                     let raw = Raw::parse(value_lower).filter(|r| *r != Raw::Auto)?;
-                    return sink.set(move |s, c| s.vertical = Vertical::Raised(raw.resolve(s.inherited.size, c)));
+                    return sink
+                        .set(move |s, c| s.vertical = Vertical::Raised(raw.resolve(s.inherited.size, c)));
                 }
             };
             sink.set(move |s, _| s.vertical = vertical)
@@ -654,7 +701,11 @@ fn border(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
     };
     let paint = |text: &str| {
         let own = text.eq_ignore_ascii_case("currentcolor");
-        if own { Some(None) } else { color(text).map(Some) }
+        if own {
+            Some(None)
+        } else {
+            color(text).map(Some)
+        }
     };
     match what {
         "" => {
@@ -679,7 +730,8 @@ fn border(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
             let all = four(value, border_width)?;
             sink.set(move |s, c| {
                 for &side in &sides {
-                    s.border[side].width = all[side].resolve(s.inherited.size, c).or_zero(0.0).clamp(0.0, 60.0);
+                    s.border[side].width =
+                        all[side].resolve(s.inherited.size, c).or_zero(0.0).clamp(0.0, 60.0);
                 }
             })
         }
@@ -703,7 +755,7 @@ fn font(sink: &mut Sink, value: &str) -> Option<()> {
         Raw::parse(size).is_some_and(|r| r != Raw::Auto && !size.chars().all(|c| c.is_ascii_digit()))
             || ["medium", "small", "large"].iter().any(|k| size.ends_with(k))
     };
-    let at = parts.iter().position(|w| is_size(&w))?;
+    let at = parts.iter().position(is_size)?;
     for word in &parts[..at] {
         for name in ["font-style", "font-variant", "font-weight"] {
             let fits = match name {
@@ -742,12 +794,15 @@ mod tests {
 
     #[test]
     fn reads_values() {
-        let s = style("font-size: 2em; margin: 1em 10% auto; width: 50vw; line-height: 150%; color: #f00 !important");
+        let s = style(
+            "font-size: 2em; margin: 1em 10% auto; width: 50vw; line-height: 150%; color: #f00 !important",
+        );
         assert_eq!(s.inherited.size, 20.0);
         assert_eq!(s.margin, [Length::Points(20.0), Length::Share(0.1), Length::Auto, Length::Share(0.1)]);
         assert_eq!((s.width, s.inherited.line_height), (Length::Points(150.0), LineHeight::Points(30.0)));
         assert_eq!(s.inherited.color, Color(255, 0, 0, 255));
-        let s = style("border: 1px solid; border-left: none; border-bottom-color: blue; border-width: 2pt 4px");
+        let s =
+            style("border: 1px solid; border-left: none; border-bottom-color: blue; border-width: 2pt 4px");
         assert_eq!(s.border.map(|b| b.size()), [2.0, 3.0, 2.0, 0.0]);
         assert_eq!(s.border[BOTTOM].color, Some(Color(0, 0, 255, 255)));
         let s = style("font: italic 700 14pt/1.5 'Gotham Book', serif; content: 'a\\2014 b' \"c\"");

@@ -62,8 +62,31 @@ impl Columns {
             let factor = total / least.max(0.01);
             self.least.iter().map(|m| m * factor).collect()
         } else {
-            let share = (total - least) / (most - least).max(0.01);
-            pairs.map(|(a, b)| a + (b - a) * share).collect()
+            // Narrow columns get all they want; the wide ones share the rest.
+            let mut widths: Vec<Option<f32>> = vec![None; self.least.len()];
+            loop {
+                let open = |w: &&Option<f32>| w.is_none();
+                let count = widths.iter().filter(open).count().max(1);
+                let taken: f32 = widths.iter().flatten().sum();
+                let rest = total - taken;
+                let reserved = |skip: usize| -> f32 {
+                    let others = widths.iter().enumerate().filter(|(i, w)| w.is_none() && *i != skip);
+                    others.map(|(i, _)| self.least[i]).sum()
+                };
+                let fits = |i: &usize| {
+                    widths[*i].is_none()
+                        && self.most[*i] <= rest / count as f32
+                        && rest - self.most[*i] >= reserved(*i)
+                };
+                let Some(next) = (0..widths.len()).find(fits) else { break };
+                widths[next] = Some(self.most[next]);
+            }
+            let rest = total - widths.iter().flatten().sum::<f32>();
+            let open = || widths.iter().zip(pairs.clone()).filter(|w| w.0.is_none()).map(|w| w.1);
+            let (least, most) = open().fold((0.0f32, 0.0f32), |a, b| (a.0 + b.0, a.1 + b.1));
+            let share = ((rest - least) / (most - least).max(0.01)).clamp(0.0, 1.0);
+            let wide = |(width, (a, b)): (&Option<f32>, (&f32, &f32))| width.unwrap_or(a + (b - a) * share);
+            widths.iter().zip(pairs.clone()).map(wide).collect()
         }
     }
 }
@@ -104,7 +127,9 @@ impl<'a> Flow<'_, 'a> {
                     let lack = wanted - inner - have;
                     if lack > 0.0 {
                         let each = lack / slot.columns as f32;
-                        list[range.clone()].iter_mut().for_each(|w| *w += if have > 0.0 { *w / have * lack } else { each });
+                        list[range.clone()]
+                            .iter_mut()
+                            .for_each(|w| *w += if have > 0.0 { *w / have * lack } else { each });
                     }
                 }
             }
@@ -170,8 +195,10 @@ impl<'a> Flow<'_, 'a> {
         let widths = columns.widths(total);
         // Captions as wide as the table, unless it is too narrow for them.
         let caption = |flow: &mut Self| {
-            let wanted = table.captions.iter().map(|c| flow.extremes(c, width).1).fold(total * scale, f32::max);
-            let wide = wanted.min(if total * scale < 0.5 * width { 0.7 * width } else { total * scale }).min(width);
+            let wanted =
+                table.captions.iter().map(|c| flow.extremes(c, width).1).fold(total * scale, f32::max);
+            let wide =
+                wanted.min(if total * scale < 0.5 * width { 0.7 * width } else { total * scale }).min(width);
             let from = (at + (total * scale - wide) / 2.0).clamp(x, x + width - wide);
             table.captions.iter().for_each(|c| flow.block(c, from, wide));
         };
@@ -258,8 +285,8 @@ fn grid(
         if slot.rows > 1 {
             let style = &slot.block.style;
             let needed = cell.0.height + style.edge(TOP, cell.2) + style.edge(BOTTOM, cell.2);
-            let have: f32 =
-                heights[slot.row..slot.row + slot.rows].iter().sum::<f32>() + row_gap * (slot.rows - 1) as f32;
+            let have: f32 = heights[slot.row..slot.row + slot.rows].iter().sum::<f32>()
+                + row_gap * (slot.rows - 1) as f32;
             heights[slot.row + slot.rows - 1] += (needed - have).max(0.0);
         }
     }
@@ -275,7 +302,8 @@ fn grid(
         let (top, bottom) = (tops[row], tops[row + 1] - row_gap);
         if row > 0 {
             let same = |b: Break| b == Break::Avoid;
-            let keep = row <= heads || same(line.style.break_before) || same(table.rows[row - 1].style.break_after);
+            let keep =
+                row <= heads || same(line.style.break_before) || same(table.rows[row - 1].style.break_after);
             let cost = if keep {
                 400.0
             } else if row == 1 || row + 1 == table.rows.len() {
@@ -300,7 +328,8 @@ fn grid(
             let mut flow = Flow::new(context, cell_part);
             flow.push(0.0, 0.0, Draw::Nothing);
             // Shared borders are drawn once, half over each cell.
-            let grow = if collapse { 0.5 * style.border.iter().map(|b| b.size()).fold(0.0, f32::max) } else { 0.0 };
+            let grow =
+                if collapse { 0.5 * style.border.iter().map(|b| b.size()).fold(0.0, f32::max) } else { 0.0 };
             flow.decorate(0, style, at - grow, width + 2.0 * grow, top - grow, bottom + grow);
             for id in &slot.block.anchors {
                 flow.push(top, top, Draw::Anchor(id.clone()));
@@ -308,6 +337,8 @@ fn grid(
             out.items.append(&mut flow.out.items);
             let free = bottom - top - style.edge(TOP, width) - style.edge(BOTTOM, width) - galley.height;
             let down = match style.vertical {
+                // Side by side, long texts start together.
+                Vertical::Middle if bottom - top > 0.4 * page => 0.0,
                 Vertical::Middle => free / 2.0,
                 Vertical::Bottom => free,
                 _ => 0.0,
@@ -316,7 +347,10 @@ fn grid(
             // A row may part only when it would leave most of a page empty.
             let cuts = bottom - top > 0.4 * page;
             if cuts {
-                let lines = galley.items.iter().filter(|i| matches!(i.draw, Draw::Text { .. } | Draw::Picture { .. }));
+                let lines = galley
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.draw, Draw::Text { .. } | Draw::Picture { .. }));
                 out.solids.extend(lines.map(|i| (i.top + y, i.bottom + y)));
             } else {
                 out.solids.push((top, bottom));

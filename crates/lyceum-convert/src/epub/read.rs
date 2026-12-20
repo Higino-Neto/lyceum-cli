@@ -2,14 +2,14 @@
 use super::fonts;
 use super::navigation::Navigation;
 use super::package::{self, Item, Package};
-use crate::book::{Book, Chapter, Document, Node, Resource, Style};
+use crate::book::{Book, Chapter, Resource, Style};
 use crate::error::Error;
 use crate::markup::{parse_content, parse_xml, Content, RawStyle};
 use crate::report::Warning;
-use crate::util::{encoding, media, path, text, zip::Archive, zip::Unpacked};
+use crate::util::{encoding, media, path, zip::Archive, zip::Unpacked};
 use memchr::memmem;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let archive = Archive::open(data)?;

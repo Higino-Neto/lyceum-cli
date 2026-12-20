@@ -112,10 +112,8 @@ pub struct Picture {
     pub order: usize,
     /// The same picture has the same key on every page.
     pub key: u128,
-    pub pixels: (u32, u32),
     /// Seen whole, upright and alone: its own bytes can be used.
     pub plain: bool,
-    pub stencil: bool,
 }
 
 #[derive(Default)]
@@ -544,9 +542,7 @@ impl<'a> Device<'a> for Extractor<'_> {
             area,
             order,
             key: image.cache_key(),
-            pixels,
             plain: upright && whole && !stencil && props.soft_mask.is_none(),
-            stencil,
         });
     }
 
