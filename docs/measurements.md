@@ -49,7 +49,8 @@ any book, apart from the parentheses that only show when furigana cannot be draw
 | War and Peace | 1,740 | 0.6 |
 | Shakespeare, complete | 5,160 | 1.1 |
 
-EPUB to PDF and back to EPUB, five novels: 99.99 % of the words or more, in order.
+EPUB to PDF and back to EPUB, five books: 99.99 % of the words, 99.9 % of them in the
+same order.
 
 ## WebAssembly
 
