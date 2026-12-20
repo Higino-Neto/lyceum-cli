@@ -3,9 +3,6 @@ use super::chapter::Written;
 use super::layout::Layout;
 use crate::book::PageMark;
 
-/// Characters in an estimated page, about those of a paperback.
-const CHARACTERS: u64 = 1800;
-
 /// Counts are 16 bits.
 const MOST: usize = u16::MAX as usize;
 
@@ -14,28 +11,66 @@ pub(super) struct Page {
     position: u32,
 }
 
-/// Pages of the printed edition, or else estimated ones.
-pub(super) fn number(marks: &[PageMark], written: &[Written], layout: &Layout) -> Vec<Page> {
-    let place =
-        |mark: &PageMark| Some(Page { label: mark.label.clone(), position: layout.find(&mark.href)?.stored });
+/// The pages of the printed edition when the book marks them; or else as many as
+/// `wanted`, or as a printed edition would have, spread over the text.
+pub(super) fn number(
+    marks: &[PageMark],
+    written: &[Written],
+    layout: &Layout,
+    wanted: Option<u32>,
+    language: &str,
+) -> Vec<Page> {
+    let place = |mark: &PageMark| {
+        Some(Page { label: plain_label(&mark.label).to_owned(), position: layout.find(&mark.href)?.stored })
+    };
     let mut pages: Vec<Page> = marks.iter().filter_map(place).take(MOST).collect();
-    if pages.is_empty() {
-        return estimate(written, layout);
+    let total: u64 = written.iter().map(|w| w.characters).sum();
+    // A few marks in a long text are not its pages.
+    if pages.is_empty() || total > 100_000 && total / pages.len() as u64 > 10_000 {
+        let count = wanted.filter(|n| *n > 0).map_or_else(|| usual_count(total, language), u64::from);
+        return spread(written, layout, total, count.min(MOST as u64));
     }
-    let mut last = 0;
-    for page in &mut pages {
-        last = last.max(page.position);
-        page.position = last;
-    }
+    separate(&mut pages);
     pages
 }
 
-fn estimate(written: &[Written], layout: &Layout) -> Vec<Page> {
-    let total: u64 = written.iter().map(|w| w.characters).sum();
+/// Every page starts after the one before, even a blank one.
+fn separate(pages: &mut [Page]) {
+    for i in (0..pages.len().saturating_sub(1)).rev() {
+        pages[i].position = pages[i].position.min(pages[i + 1].position.saturating_sub(1));
+    }
+    for i in 1..pages.len() {
+        pages[i].position = pages[i].position.max(pages[i - 1].position + 1);
+    }
+}
+
+/// "Page 12", "p. 12" and "{12}" are page 12.
+fn plain_label(label: &str) -> &str {
+    let last = label.split_whitespace().next_back().unwrap_or(label);
+    let number = last.trim_matches(|c: char| !c.is_alphanumeric());
+    let is_number = number.bytes().all(|b| b.is_ascii_digit()) || roman(number).is_some();
+    if is_number && !number.is_empty() && label.split_whitespace().count() <= 2 {
+        number
+    } else {
+        label
+    }
+}
+
+/// Pages a printed edition would have. Long books are set tighter than short
+/// ones: see "Pages of a printed edition" in `docs/measurements.md`.
+fn usual_count(characters: u64, language: &str) -> u64 {
+    let on_a_page = match language.split('-').next().unwrap_or("") {
+        "ja" | "zh" => 600.0,
+        "ko" => 900.0,
+        _ => (1250.0 + 375.0 * (characters.max(1) as f64 / 300_000.0).log2()).clamp(1250.0, 2050.0),
+    };
+    (characters as f64 / on_a_page).ceil() as u64
+}
+
+fn spread(written: &[Written], layout: &Layout, total: u64, count: u64) -> Vec<Page> {
     if total == 0 {
         return Vec::new();
     }
-    let count = total.div_ceil(CHARACTERS).min(MOST as u64);
     let mut pages = Vec::with_capacity(count as usize);
     let mut before = 0;
     for (chapter, w) in written.iter().enumerate() {
@@ -49,6 +84,7 @@ fn estimate(written: &[Written], layout: &Layout) -> Vec<Page> {
         }
         before += w.characters;
     }
+    separate(&mut pages);
     pages
 }
 
@@ -158,6 +194,27 @@ fn json(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_number_of_a_label() {
+        let labels = ["Page 12", "{vii}", "p. 3", "A-1", "12", "The end"].map(plain_label);
+        assert_eq!(labels, ["12", "vii", "3", "A-1", "12", "The end"]);
+    }
+
+    #[test]
+    fn pages_never_share_a_place() {
+        let mut pages: Vec<Page> =
+            [0, 0, 9, 9, 9, 5].iter().map(|p| Page { label: String::new(), position: *p }).collect();
+        separate(&mut pages);
+        assert!(pages.windows(2).all(|p| p[0].position < p[1].position));
+    }
+
+    #[test]
+    fn estimates_like_a_printer() {
+        assert_eq!(usual_count(457_000, "en"), 310);
+        assert_eq!(usual_count(60_000, "ja"), 100);
+        assert_eq!(usual_count(0, "en"), 0);
+    }
 
     #[test]
     fn groups_labels() {

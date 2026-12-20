@@ -2,11 +2,11 @@
 use super::fonts;
 use super::navigation::Navigation;
 use super::package::{self, Item, Package};
-use crate::book::{Book, Chapter, Resource, Style};
+use crate::book::{Book, Chapter, Node, PageMark, Resource, Style};
 use crate::error::Error;
 use crate::markup::{parse_content, parse_xml, Content, RawStyle};
 use crate::report::Warning;
-use crate::util::{encoding, media, path, zip::Archive, zip::Unpacked};
+use crate::util::{encoding, media, path, text, zip::Archive, zip::Unpacked};
 use memchr::memmem;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -52,6 +52,9 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
     }
     let mut book =
         Book { metadata, chapters, resources, toc: navigation.toc, pages: navigation.pages, cover: None };
+    if book.pages.is_empty() {
+        book.pages = book.chapters.iter().flat_map(page_breaks).collect();
+    }
     book.link(&optional, warnings);
     book.cover = cover.and_then(|path| cover_picture(&book, &path));
     if book.metadata.title.is_empty() {
@@ -59,6 +62,32 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
     }
     book.find_language(warnings);
     Ok(book)
+}
+
+/// Printed pages that are marked in the text, yet in no list.
+fn page_breaks(chapter: &Chapter) -> Vec<PageMark> {
+    let doc = &chapter.document;
+    let mut marks = Vec::new();
+    for (index, node) in doc.nodes().iter().enumerate() {
+        let Node::Open(element) = node else { continue };
+        let says = |name: &str, word: &str| {
+            doc.attribute(element, name).is_some_and(|v| v.split_whitespace().any(|w| w == word))
+        };
+        if !says("epub:type", "pagebreak") && !says("role", "doc-pagebreak") {
+            continue;
+        }
+        let Some(id) = doc.attribute(element, "id") else { continue };
+        let text = text::collapse(&doc.text_content(index));
+        let number = || id.trim_start_matches(|c: char| !c.is_ascii_digit()).to_owned();
+        let named = ["aria-label", "title"].iter().find_map(|n| doc.attribute(element, n));
+        let named = named.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+        let label = named.unwrap_or_else(|| if text.is_empty() { number() } else { text });
+        if !label.is_empty() && label.chars().count() <= 20 {
+            let place = format!("/{}#{}", path::encode(&chapter.path), path::encode(id));
+            marks.push(PageMark { label, href: place });
+        }
+    }
+    marks
 }
 
 fn package_path(archive: &Archive) -> Result<String, Error> {

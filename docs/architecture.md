@@ -5,7 +5,7 @@ bytes ──► reader ──► Book ──► writer ──► bytes
                  └─ warnings ─┘
 ```
 
-- `crates/lyceum-convert`: the library. `crates/cli`: the `lyceum` command.
+- `crates/lyceum-convert`: the library. `crates/cli`: the `lyceum-cli` command.
   `crates/wasm`: the same for JavaScript.
 - `experiments/`: throwaway code behind the decisions. Not built, not maintained.
 

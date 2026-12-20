@@ -44,6 +44,13 @@ impl Options {
         self.inner.paper.font_size = size;
     }
 
+    /// Pages of the printed edition, for a Kindle. Used when the book does not
+    /// mark its pages; without it they are estimated.
+    #[wasm_bindgen(js_name = setPageCount)]
+    pub fn set_page_count(&mut self, pages: u32) {
+        self.inner.page_count = Some(pages).filter(|n| *n > 0);
+    }
+
     /// A font for scripts that the built-in ones do not cover. There are no
     /// system fonts here.
     #[wasm_bindgen(js_name = addFont)]
@@ -63,6 +70,13 @@ impl Conversion {
     #[wasm_bindgen(js_name = takeData)]
     pub fn take_data(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.inner.data)
+    }
+
+    /// The page numbers that go next to an AZW3 (`.apnx`).
+    #[wasm_bindgen(js_name = takePages)]
+    pub fn take_pages(&mut self) -> Option<Vec<u8>> {
+        let at = self.inner.sidecars.iter().position(|s| s.0 == "apnx")?;
+        Some(self.inner.sidecars.swap_remove(at).1)
     }
 
     pub fn warnings(&self) -> Vec<String> {

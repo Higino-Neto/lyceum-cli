@@ -122,6 +122,7 @@ pub fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
         media_type: "text/css".into(),
         data: html::style(&habits).into_bytes(),
     });
+    let mut next_page = 0;
     for (i, (body, marks)) in written.into_iter().enumerate() {
         let title = &sections[i].title;
         let mut head = Vec::new();
@@ -131,12 +132,13 @@ pub fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
             "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>{head}</title></head><body>\n{body}</body></html>"
         );
         let content = parse_content(source).ok_or(Error::Internal("a chapter came out empty"))?;
-        book.pages.extend(
-            marks.into_iter().map(|(page, id)| PageMark {
-                label: labels[page].clone(),
-                href: format!("{}#{id}", path(i)),
-            }),
-        );
+        for (page, id) in marks {
+            // A blank page counts too; it is where the next one starts.
+            for label in labels.iter().take(page + 1).skip(next_page) {
+                book.pages.push(PageMark { label: label.clone(), href: format!("{}#{id}", path(i)) });
+            }
+            next_page = next_page.max(page + 1);
+        }
         book.chapters.push(Chapter {
             path: path(i),
             title: title.clone(),
@@ -146,6 +148,10 @@ pub fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
             styles: vec![Style::File("../styles/book.css".into())],
             document: content.document,
         });
+    }
+    if let Some(last) = book.pages.last().map(|p| p.href.clone()) {
+        let rest = labels.iter().skip(next_page);
+        book.pages.extend(rest.map(|l| PageMark { label: l.clone(), href: last.clone() }));
     }
     book.link(&FxHashSet::default(), warnings);
     book.find_language(warnings);

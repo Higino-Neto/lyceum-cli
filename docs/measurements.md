@@ -52,6 +52,19 @@ any book, apart from the parentheses that only show when furigana cannot be draw
 EPUB to PDF and back to EPUB, five books: 99.99 % of the words, 99.9 % of them in the
 same order.
 
+## Pages of a printed edition
+
+An EPUB without page marks gets estimated ones. Nine EPUBs that do mark the pages of
+their edition, as if they did not:
+
+| | Median error | Within 20 % |
+|---|---|---|
+| 1,800 characters a page for all | 23 % | 4 of 9 |
+| 1,250 to 2,050, more for longer books | 7 % | 8 of 9 |
+
+The rule was fitted to these same books. Editions of one text differ more than that:
+the true density went from 1,165 to 2,458 characters a page.
+
 ## WebAssembly
 
 Node 22, one thread, against the command with 8. The PDFs are the same bytes.

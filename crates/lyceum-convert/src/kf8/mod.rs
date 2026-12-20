@@ -18,7 +18,7 @@ use crate::book::{Book, Chapter};
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::text::piece_end;
-use crate::Conversion;
+use crate::{Conversion, Options};
 use chapter::{Lost, Written};
 use contents::{Contents, Item};
 use layout::{Layout, Place};
@@ -26,7 +26,7 @@ use palmdoc::{Compressor, RECORD};
 use rayon::prelude::*;
 use std::ops::Range;
 
-pub(crate) fn write(book: &Book, timestamp: u64) -> Result<Conversion, Error> {
+pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error> {
     let metadata = &book.metadata;
     let mut warnings = Vec::new();
     // Off the main order, yet links lead there: they go at the end.
@@ -50,7 +50,7 @@ pub(crate) fn write(book: &Book, timestamp: u64) -> Result<Conversion, Error> {
         .collect();
 
     let layout = Layout::new(&written)?;
-    let pages = pages::number(&book.pages, &written, &layout);
+    let pages = pages::number(&book.pages, &written, &layout, options.page_count, metadata.language());
     let drawings = fill_blanks(&mut written, &layout, flows.sheets.len() + 1);
     let item = |entry: &crate::book::TocEntry| Item {
         title: entry.title.clone(),
@@ -111,7 +111,7 @@ pub(crate) fn write(book: &Book, timestamp: u64) -> Result<Conversion, Error> {
     records.extend(resources.records.iter().map(|r| &**r));
     records.extend([&flow_map[..], DATP, FLIS, &layout_notes, END]);
     let (name, id) = (header::file_name(metadata), header::book_id(metadata));
-    let data = header::database(&name, id, timestamp, &records)?;
+    let data = header::database(&name, id, options.timestamp, &records)?;
     let mut sidecars = Vec::new();
     if !pages.is_empty() {
         sidecars.push(("apnx", pages::apnx(&pages, &header::asin(metadata), &name, id)));

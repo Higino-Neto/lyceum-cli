@@ -45,6 +45,9 @@ pub struct Options {
     pub timestamp: u64,
     /// Title for a book that states none; the name of its file, for example.
     pub title: Option<String>,
+    /// Pages of the printed edition, for the page numbers of a Kindle. Used when
+    /// the book does not mark its pages itself; without it they are estimated.
+    pub page_count: Option<u32>,
     /// The page of a PDF.
     pub paper: Paper,
     /// Font files to look in for letters that neither the book nor the fonts

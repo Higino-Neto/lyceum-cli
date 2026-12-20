@@ -304,3 +304,28 @@ fn corpus() {
     }
     println!("{converted} converted, {refused} refused");
 }
+
+/// Labels are found by what the file says: `(1,a,1)` counts 1, 2, 3.
+fn page_map(data: &[u8], options: &Options) -> (usize, String) {
+    let result = convert(data, Format::Azw3, options).unwrap();
+    let file = &result.sidecars[0].1;
+    let number = |at: usize, size: usize| file[at..at + size].iter().fold(0, |n, b| n << 8 | *b as usize);
+    let at = number(4, 4);
+    let header = String::from_utf8_lossy(&file[at + 8..at + 8 + number(at + 2, 2)]).into_owned();
+    (number(at + 4, 2), header.split("\"pageMap\":").nth(1).unwrap().to_owned())
+}
+
+#[test]
+fn a_kindle_gets_the_pages_of_the_printed_edition() {
+    let words = "<p>Uma linha qualquer do livro.</p>".repeat(900);
+    let plain = rough(&page(&words));
+    let mut options = Options::default();
+    assert_eq!(page_map(&plain, &options), (21, "\"(1,a,1)\"}".into()));
+    options.page_count = Some(37);
+    assert_eq!(page_map(&plain, &options), (37, "\"(1,a,1)\"}".into()));
+    // What the book marks wins.
+    let mark =
+        |n: usize| format!("<p>Texto <span role='doc-pagebreak' id='p{n}' title='Page {n}'/> do livro.</p>");
+    let marked: String = (5..9).map(mark).collect();
+    assert_eq!(page_map(&rough(&page(&marked)), &options), (4, "\"(1,a,5)\"}".into()));
+}

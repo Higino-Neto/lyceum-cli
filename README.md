@@ -17,12 +17,17 @@ DOCX comes next: see the [roadmap](docs/roadmap.md).
 
 ```sh
 cargo install --path crates/cli
-lyceum convert book.pdf book.epub
-lyceum convert book.epub book.pdf --page 6x9in --font-size 11 --margin 18mm
+lyceum-cli convert book.pdf book.epub
+lyceum-cli convert book.epub book.pdf --page 6x9in --font-size 11 --margin 18mm
 ```
 
 Broken books are repaired, and whatever could not be kept is listed as a warning.
-Next to an AZW3 goes an `.apnx` with its page numbers; copy it to the Kindle too.
+### Page numbers on a Kindle
+
+Next to an AZW3 goes an `.apnx` with the pages of the book: those of the PDF, or of
+the printed edition when the EPUB marks them. Otherwise `--pages 320` gives their
+number, and without it they are estimated. Over USB, copy `book.azw3` to
+`documents/` and `book.apnx` to `documents/book.sdr/`.
 
 **PDF to EPUB** finds paragraphs, columns, titles, lists, tables, notes, figures
 and formulas, takes out running titles and page numbers, and keeps the printed

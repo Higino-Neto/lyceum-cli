@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "lyceum"
+name = "lyceum-cli"
 path = "src/main.rs"
 
 [dependencies]

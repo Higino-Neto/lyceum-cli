@@ -82,7 +82,7 @@ pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Co
         Format::Epub => {
             Ok(Conversion { data: epub::write(book, options.timestamp)?, ..Conversion::default() })
         }
-        Format::Azw3 => kf8::write(book, options.timestamp),
+        Format::Azw3 => kf8::write(book, options),
         Format::Pdf => pdf::write(book, options),
     }
 }
