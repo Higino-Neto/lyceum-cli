@@ -4,7 +4,7 @@
 //! parsed, limited to what a book uses, plus what HTML does not say: contents,
 //! printed pages, metadata.
 //!
-//! Writers may rely on these rules, which [`Book::link`] establishes:
+//! Writers may rely on these rules, which `Book::link` establishes:
 //! - references inside the book are written `/path/of/file#id`, and both the
 //!   file and the id exist; any other reference is a full URL, or a `#id` that
 //!   stays within one SVG drawing;

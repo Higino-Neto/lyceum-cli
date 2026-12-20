@@ -14,7 +14,7 @@
 //!
 //! Everything happens in memory: the library opens no file and no connection,
 //! whatever a document asks for. To change a book on the way, use [`read`] and
-//! [`write`] and edit the [`Book`] in between.
+//! [`write()`] and edit the [`Book`] in between.
 pub mod book;
 mod css;
 mod epub;
@@ -45,6 +45,9 @@ pub struct Options {
     pub timestamp: u64,
     /// Title for a book that states none; the name of its file, for example.
     pub title: Option<String>,
+    /// Facts that replace those of the book: name and value, in order. The
+    /// names are those of [`set`](book::Metadata::set); others are ignored.
+    pub metadata: Vec<(String, String)>,
     /// Pages of the printed edition, for the page numbers of a Kindle. Used when
     /// the book does not mark its pages itself; without it they are estimated.
     pub page_count: Option<u32>,
@@ -87,6 +90,9 @@ pub fn convert(data: &[u8], to: Format, options: &Options) -> Result<Conversion,
     let (mut book, mut warnings) = read(data)?;
     if book.metadata.title.is_empty() {
         book.metadata.title = options.title.clone().unwrap_or_default();
+    }
+    for (field, value) in &options.metadata {
+        book.metadata.set(field, value);
     }
     let mut conversion = write(&book, to, options)?;
     warnings.append(&mut conversion.warnings);

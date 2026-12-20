@@ -29,6 +29,14 @@ impl Options {
         self.inner.title = Some(title);
     }
 
+    /// Replaces a fact of the book: `title`, `title-sort`, `author`, `author-sort`,
+    /// `language`, `publisher`, `description`, `published`, `subjects`, `series`,
+    /// `series-position`, `isbn`, `asin` or `identifier`.
+    #[wasm_bindgen(js_name = setMetadata)]
+    pub fn set_metadata(&mut self, field: String, value: String) {
+        self.inner.metadata.push((field, value));
+    }
+
     #[wasm_bindgen(js_name = setPage)]
     pub fn set_page(&mut self, width: f32, height: f32) {
         self.inner.paper = Paper { width, height, ..self.inner.paper };
