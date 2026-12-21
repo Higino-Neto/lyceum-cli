@@ -6,7 +6,7 @@ use crate::book::Book;
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::zip::Archive;
-use crate::{epub, kf8, pdf, Conversion, Options};
+use crate::{epub, fb2, html, kf8, pdf, text, Conversion, Options};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -16,22 +16,40 @@ pub enum Format {
     /// Kindle's KF8.
     Azw3,
     Pdf,
+    /// One web page, or a ZIP of one with its pictures (HTMLZ).
+    Html,
+    /// Plain text.
+    Txt,
+    Markdown,
+    /// FictionBook, also zipped (FBZ).
+    Fb2,
 }
 
 impl Format {
-    pub const ALL: [Format; 3] = [Format::Epub, Format::Azw3, Format::Pdf];
+    pub const ALL: [Format; 7] =
+        [Format::Epub, Format::Azw3, Format::Pdf, Format::Html, Format::Txt, Format::Markdown, Format::Fb2];
 
     /// File extension, without the dot.
     pub fn extension(self) -> &'static str {
+        self.extensions()[0]
+    }
+
+    /// Every extension files of this format have, the usual one first.
+    pub fn extensions(self) -> &'static [&'static str] {
         match self {
-            Format::Epub => "epub",
-            Format::Azw3 => "azw3",
-            Format::Pdf => "pdf",
+            Format::Epub => &["epub"],
+            Format::Azw3 => &["azw3"],
+            Format::Pdf => &["pdf"],
+            Format::Html => &["html", "htm", "xhtml", "htmlz"],
+            Format::Txt => &["txt", "text"],
+            Format::Markdown => &["md", "markdown"],
+            Format::Fb2 => &["fb2", "fbz"],
         }
     }
 
     pub fn from_extension(extension: &str) -> Option<Format> {
-        Format::ALL.into_iter().find(|f| f.extension().eq_ignore_ascii_case(extension))
+        let extension = extension.trim_start_matches('.');
+        Format::ALL.into_iter().find(|f| f.extensions().iter().any(|e| e.eq_ignore_ascii_case(extension)))
     }
 
     /// Recognises a file by its bytes; names lie.
@@ -43,20 +61,55 @@ impl Format {
         if memchr::memmem::find(&data[..data.len().min(1024)], b"%PDF-").is_some() {
             return Some(Format::Pdf);
         }
-        match Archive::open(data) {
-            Ok(archive) => archive.find("META-INF/container.xml").map(|_| Format::Epub),
-            // A broken archive: reading it will tell what is wrong.
-            Err(_) => data.starts_with(b"PK\x03\x04").then_some(Format::Epub),
+        if data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06") {
+            return match Archive::open(data) {
+                Ok(archive) => zipped(&archive),
+                // A broken archive: reading it will tell what is wrong.
+                Err(_) => Some(Format::Epub),
+            };
         }
+        let head = text::head(data);
+        if head.is_empty() && !data.is_empty() {
+            return None;
+        }
+        let lower = head.trim_start().to_ascii_lowercase();
+        if lower.starts_with("<?xml") && lower.contains("<fictionbook") {
+            return Some(Format::Fb2);
+        }
+        let markup =
+            lower.starts_with("<!doctype html") || lower.starts_with("<html") || lower.starts_with("<?xml");
+        if markup && (lower.contains("<html") || lower.contains("<body")) {
+            return Some(Format::Html);
+        }
+        if text::looks_like_markdown(&head) {
+            return Some(Format::Markdown);
+        }
+        Some(Format::Txt)
     }
 
     pub fn can_read(self) -> bool {
-        matches!(self, Format::Epub | Format::Pdf)
+        !matches!(self, Format::Azw3)
     }
 
     pub fn can_write(self) -> bool {
-        true
+        matches!(self, Format::Epub | Format::Azw3 | Format::Pdf)
     }
+}
+
+/// What a ZIP holds.
+fn zipped(archive: &Archive) -> Option<Format> {
+    if archive.find("META-INF/container.xml").is_some() {
+        return Some(Format::Epub);
+    }
+    let names: Vec<String> = archive.names().map(str::to_ascii_lowercase).collect();
+    if names.iter().any(|n| n.ends_with(".fb2")) {
+        return Some(Format::Fb2);
+    }
+    if names.iter().any(|n| n.ends_with(".html") || n.ends_with(".htm") || n.ends_with(".xhtml")) {
+        return Some(Format::Html);
+    }
+    // An EPUB that lost its container file.
+    names.iter().any(|n| n.ends_with(".opf")).then_some(Format::Epub)
 }
 
 impl fmt::Display for Format {
@@ -65,6 +118,10 @@ impl fmt::Display for Format {
             Format::Epub => "EPUB",
             Format::Azw3 => "AZW3",
             Format::Pdf => "PDF",
+            Format::Html => "HTML",
+            Format::Txt => "TXT",
+            Format::Markdown => "Markdown",
+            Format::Fb2 => "FB2",
         })
     }
 }
@@ -73,6 +130,10 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
     match format {
         Format::Epub => epub::read(data, warnings),
         Format::Pdf => pdf::read(data, warnings),
+        Format::Html => html::read(data, warnings),
+        Format::Txt => text::read(data, false, warnings),
+        Format::Markdown => text::read(data, true, warnings),
+        Format::Fb2 => fb2::read(data, warnings),
         Format::Azw3 => Err(Error::Unsupported { format, writing: false }),
     }
 }
@@ -84,5 +145,27 @@ pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Co
         }
         Format::Azw3 => kf8::write(book, options),
         Format::Pdf => pdf::write(book, options),
+        _ => Err(Error::Unsupported { format, writing: true }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_text_formats_apart() {
+        assert_eq!(Format::detect(b"<!DOCTYPE html><html><body>x</body></html>"), Some(Format::Html));
+        assert_eq!(Format::detect(b"\xef\xbb\xbf  <html lang=en>"), Some(Format::Html));
+        let fb2 =
+            b"<?xml version=\"1.0\"?><FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\">";
+        assert_eq!(Format::detect(fb2), Some(Format::Fb2));
+        assert_eq!(
+            Format::detect(b"# Title\n\nSome *text* and a [link](x.html).\n\n## Two\n"),
+            Some(Format::Markdown)
+        );
+        assert_eq!(Format::detect(b"CHAPTER I\n\nIt was a dark and stormy night."), Some(Format::Txt));
+        assert_eq!(Format::detect(b"\x00\x01\x02\x03binary\x00\x00"), None);
+        assert_eq!(Format::from_extension("HTM"), Some(Format::Html));
     }
 }

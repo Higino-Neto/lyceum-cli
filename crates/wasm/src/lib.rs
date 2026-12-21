@@ -144,3 +144,13 @@ pub fn choices() -> String {
         .collect();
     format!("[{}]", items.join(","))
 }
+
+/// Like `convert`, for a book whose name says its format (`"txt"`, `"md"`,
+/// `"html"`…): the name settles what the bytes cannot tell.
+#[wasm_bindgen(js_name = convertFrom)]
+pub fn convert_from(data: &[u8], from: &str, to: &str, options: &Options) -> Result<Conversion, JsError> {
+    let format = Format::from_extension(to).filter(|f| f.can_write());
+    let format = format.ok_or_else(|| JsError::new(&format!("cannot write {to:?}")))?;
+    let inner = lyceum_convert::convert_from(data, Format::from_extension(from), format, &options.inner)?;
+    Ok(Conversion { inner })
+}

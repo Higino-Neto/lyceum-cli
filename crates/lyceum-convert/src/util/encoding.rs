@@ -24,6 +24,34 @@ pub fn decode(bytes: &[u8]) -> String {
     }
 }
 
+/// Decodes text that may say nothing about itself: by byte order mark, by
+/// declaration (XML or HTML), as UTF-8 if it is valid, else by what its bytes
+/// look like.
+pub fn decode_guessing(bytes: &[u8]) -> String {
+    let marked = Encoding::for_bom(bytes).map(|(encoding, _)| encoding);
+    let known = marked.or_else(|| declared(bytes)).or_else(|| html_charset(bytes));
+    if let Some(encoding) = known {
+        return encoding.decode(bytes).0.into_owned();
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    let mut detector = chardetng::EncodingDetector::new();
+    detector.feed(bytes, true);
+    detector.guess(None, true).decode(bytes).0.into_owned()
+}
+
+/// `<meta charset="…">`, or the older `content="text/html; charset=…"`.
+fn html_charset(bytes: &[u8]) -> Option<&'static Encoding> {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]).to_ascii_lowercase();
+    let at = head.find("charset=")? + "charset=".len();
+    let value = head[at..].trim_start_matches(['"', '\'', ' ']);
+    let end = value
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':'))
+        .unwrap_or(value.len());
+    Encoding::for_label(value[..end].as_bytes())
+}
+
 fn declared(bytes: &[u8]) -> Option<&'static Encoding> {
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(256)]);
     let declaration = &head[head.find("<?xml")?..];
@@ -35,7 +63,21 @@ fn declared(bytes: &[u8]) -> Option<&'static Encoding> {
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
+    use super::{decode, decode_guessing};
+
+    #[test]
+    fn guesses_what_text_does_not_say() {
+        assert_eq!(decode_guessing("plain".as_bytes()), "plain");
+        assert_eq!(
+            decode_guessing(b"<meta charset=\"windows-1252\"><p>caf\xe9</p>"),
+            "<meta charset=\"windows-1252\"><p>café</p>"
+        );
+        // Shift_JIS for "日本語のテキストです。" repeated.
+        let sjis =
+            b"\x93\xfa\x96\x7b\x8c\xea\x82\xcc\x83\x65\x83\x4c\x83\x58\x83\x67\x82\xc5\x82\xb7\x81\x42"
+                .repeat(4);
+        assert!(decode_guessing(&sjis).starts_with("日本語"));
+    }
 
     #[test]
     fn follows_the_declaration_and_distrusts_false_utf8() {

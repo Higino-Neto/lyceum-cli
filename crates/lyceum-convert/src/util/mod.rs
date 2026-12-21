@@ -1,4 +1,5 @@
 //! Building blocks that know nothing about books.
+pub mod base64;
 pub mod encoding;
 pub mod media;
 pub mod path;

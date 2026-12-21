@@ -40,11 +40,8 @@ impl Book {
             return;
         }
         let wanted_titles = contents == Contents::FromTitles;
-        let plans: Vec<Option<Plan>> = self
-            .chapters
-            .par_iter()
-            .map(|chapter| plan(chapter, largest, wanted_titles))
-            .collect();
+        let plans: Vec<Option<Plan>> =
+            self.chapters.par_iter().map(|chapter| plan(chapter, largest, wanted_titles)).collect();
         if plans.iter().all(Option::is_none) {
             return;
         }
@@ -67,7 +64,13 @@ impl Book {
             let (stem, extension) = chapter.path.rsplit_once('.').unwrap_or((&chapter.path, "xhtml"));
             for n in 1..plan.parts.len() {
                 let name = (0..)
-                    .map(|k| if k == 0 { format!("{stem}-{n}.{extension}") } else { format!("{stem}-{n}-{k}.{extension}") })
+                    .map(|k| {
+                        if k == 0 {
+                            format!("{stem}-{n}.{extension}")
+                        } else {
+                            format!("{stem}-{n}-{k}.{extension}")
+                        }
+                    })
                     .find(|p| !taken.contains(&p.to_lowercase()))
                     .unwrap_or_default();
                 taken.insert(name.to_lowercase());
@@ -78,7 +81,8 @@ impl Book {
             for (part, range) in plan.parts.iter().enumerate().skip(1) {
                 for index in range.clone() {
                     let Some(element) = doc.element(index) else { continue };
-                    let id = doc.attribute(element, "id").or_else(|| plan.new_ids.get(&index).map(String::as_str));
+                    let id =
+                        doc.attribute(element, "id").or_else(|| plan.new_ids.get(&index).map(String::as_str));
                     if let Some(id) = id {
                         ids.insert(id.to_owned(), names[part].clone());
                     }
@@ -122,7 +126,7 @@ impl Book {
     /// are more of those than entries in the contents.
     fn contents_from_titles(&mut self) {
         let mut entries: Vec<(usize, String, String)> = Vec::new();
-        for chapter in &self.chapters {
+        for chapter in self.chapters.iter().filter(|c| !c.auxiliary) {
             let doc = &chapter.document;
             for (index, element) in doc.descendants(doc.body()) {
                 let Some(level) = heading_level(doc, element) else { continue };
@@ -161,7 +165,8 @@ fn heading_level(doc: &Document, element: &Element) -> Option<usize> {
 
 /// Where to cut a chapter; `None` to leave it whole.
 fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> {
-    if chapter.viewport.is_some() {
+    // Pages off the reading order must each be linked to: they stay whole.
+    if chapter.viewport.is_some() || chapter.auxiliary {
         return None;
     }
     let doc = &chapter.document;
@@ -170,7 +175,9 @@ fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> 
     loop {
         let mut children = doc.children(holder);
         match (children.next(), children.next()) {
-            (Some((only, element)), None) if matches!(doc.name(element), "div" | "section" | "article" | "main") => {
+            (Some((only, element)), None)
+                if matches!(doc.name(element), "div" | "section" | "article" | "main") =>
+            {
                 if has_text_outside_elements(doc, holder) {
                     break;
                 }
@@ -211,8 +218,7 @@ fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> 
     }
     let mut new_ids = FxHashMap::default();
     if wanted_titles {
-        let ids: FxHashSet<&str> =
-            doc.descendants(0).filter_map(|(_, e)| doc.attribute(e, "id")).collect();
+        let ids: FxHashSet<&str> = doc.descendants(0).filter_map(|(_, e)| doc.attribute(e, "id")).collect();
         let mut n = 0;
         for (index, element) in doc.descendants(holder) {
             if heading_level(doc, element).is_some() && doc.attribute(element, "id").is_none() {
@@ -342,7 +348,9 @@ fn document(doc: &Document, holder: usize, inner: &[u8]) -> String {
         at = parent_of(doc, at);
     }
     chain.reverse();
-    let mut source = String::from("<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"");
+    let mut source = String::from(
+        "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"",
+    );
     if let Some(html) = doc.element(0) {
         for (name, value) in doc.attributes(html) {
             if matches!(name, "lang" | "xml:lang" | "dir") {
@@ -368,10 +376,7 @@ fn document(doc: &Document, holder: usize, inner: &[u8]) -> String {
 }
 
 fn parent_of(doc: &Document, index: usize) -> usize {
-    (0..index)
-        .rev()
-        .find(|&i| doc.element(i).is_some_and(|e| e.close as usize > index))
-        .unwrap_or(0)
+    (0..index).rev().find(|&i| doc.element(i).is_some_and(|e| e.close as usize > index)).unwrap_or(0)
 }
 
 fn cut(chapter: &Chapter, plan: &Plan, names: &[String], mover: &Mover) -> Vec<Chapter> {
@@ -437,7 +442,12 @@ mod tests {
         let doc = &chapter.document;
         let mut out = Output::default();
         let body = doc.body();
-        write_nodes(doc, body + 1..doc.element(body).unwrap().close as usize, &mut out, &mut crate::markup::Plain);
+        write_nodes(
+            doc,
+            body + 1..doc.element(body).unwrap().close as usize,
+            &mut out,
+            &mut crate::markup::Plain,
+        );
         String::from_utf8(out.bytes).unwrap()
     }
 
@@ -456,7 +466,10 @@ mod tests {
         assert_eq!(body_of(&book.chapters[1]), "<div><h2 id=\"title-2\">Two</h2><p id=\"y\">b</p></div>");
         assert_eq!(body_of(&book.chapters[3]), "<p><a href=\"/a-1.xhtml#y\">to y</a></p>");
         let toc: Vec<(&str, &str)> = book.toc.iter().map(|e| (e.title.as_str(), e.href.as_str())).collect();
-        assert_eq!(toc, [("One", "/a.xhtml#title-1"), ("Two", "/a-1.xhtml#title-2"), ("Three", "/a-2.xhtml#title-3")]);
+        assert_eq!(
+            toc,
+            [("One", "/a.xhtml#title-1"), ("Two", "/a-1.xhtml#title-2"), ("Three", "/a-2.xhtml#title-3")]
+        );
         let doc = &book.chapters[2].document;
         assert_eq!(doc.attribute(doc.element(doc.body()).unwrap(), "class"), Some("b"));
     }

@@ -13,6 +13,7 @@ default = ["system-fonts"]
 system-fonts = ["resvg/system-fonts"]
 
 [dependencies]
+chardetng = "0.1"
 crc32fast = "1"
 encoding_rs = "0.8"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
@@ -27,6 +28,7 @@ krilla = { version = "0.8", default-features = false, features = ["raster-images
 krilla-svg = { version = "0.8", default-features = false }
 memchr = "2"
 png = "0.18"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rayon = "1"
 resvg = { version = "0.47", default-features = false, features = ["text"] }
 rustc-hash = "2"

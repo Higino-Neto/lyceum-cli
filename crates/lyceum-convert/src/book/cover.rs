@@ -61,6 +61,15 @@ impl Book {
         });
     }
 
+    /// Gives the cover a page at the start when no page shows it.
+    pub(crate) fn show_cover(&mut self) {
+        if let Some(path) = self.cover.clone() {
+            if !self.shows(&path) {
+                self.add_cover_page(&path);
+            }
+        }
+    }
+
     /// Whether some chapter shows this file.
     fn shows(&self, path: &str) -> bool {
         let reference = format!("/{path}");

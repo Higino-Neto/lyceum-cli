@@ -1,6 +1,6 @@
 //! `lyceum-cli convert`: one book, or many at once.
 use lexopt::prelude::*;
-use lyceum_convert::{convert, Format, Options, CHOICES};
+use lyceum_convert::{convert_from, Format, Options, CHOICES};
 use rayon::prelude::*;
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Read, Write};
@@ -236,7 +236,7 @@ fn format_of(path: &Path) -> Option<Format> {
 /// Whether a file found in a folder looks like a book this can read.
 fn is_book(path: &Path) -> bool {
     let extension = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    Format::ALL.into_iter().any(|f| f.can_read() && f.extension() == extension)
+    Format::ALL.into_iter().any(|f| f.can_read() && f.extensions().contains(&extension.as_str()))
 }
 
 fn plan(arguments: &Arguments) -> Result<Vec<Job>, Problem> {
@@ -334,7 +334,8 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
         if !stdin {
             options.title = job.input.file_stem().map(|s| s.to_string_lossy().into_owned());
         }
-        let result = convert(&input, job.format, &options).map_err(|e| {
+        let named = job.input.extension().and_then(|e| Format::from_extension(&e.to_string_lossy()));
+        let result = convert_from(&input, named, job.format, &options).map_err(|e| {
             let kind = match e {
                 lyceum_convert::Error::UnknownFormat | lyceum_convert::Error::Unsupported { .. } => {
                     Failure::Format

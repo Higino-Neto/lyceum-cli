@@ -15,3 +15,9 @@ fn reference(from: &str, href: &str) -> String {
     let (file, id) = path::resolve(from, href);
     format!("/{}#{}", path::encode(&file), path::encode(&id))
 }
+
+/// Metadata and cover path of a lone OPF file, as other formats carry one.
+pub(crate) fn opf_facts(xml: &str, path: &str) -> Option<(crate::book::Metadata, Option<String>)> {
+    let package = package::parse(xml, path).ok()?;
+    Some((package.metadata, package.cover))
+}

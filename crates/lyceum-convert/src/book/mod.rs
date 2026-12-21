@@ -11,6 +11,7 @@
 //! - stylesheets refer to files that exist, relative to themselves;
 //! - ids are unique within a chapter;
 //! - paths are unique even for file systems that ignore case.
+pub(crate) mod build;
 mod cover;
 mod dom;
 mod language;
@@ -20,8 +21,8 @@ mod split;
 
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
-pub(crate) use split::{Contents, LARGEST_CHAPTER};
 pub use metadata::{Contributor, Direction, Identifier, Metadata, Series};
+pub(crate) use split::{Contents, LARGEST_CHAPTER};
 
 /// A whole book in memory.
 #[derive(Default)]

@@ -19,7 +19,9 @@ pub mod book;
 mod css;
 mod epub;
 mod error;
+mod fb2;
 mod format;
+mod html;
 mod images;
 mod kf8;
 mod layout;
@@ -27,6 +29,7 @@ mod markup;
 mod options;
 mod pdf;
 mod report;
+mod text;
 mod util;
 
 pub use book::Book;
@@ -57,9 +60,36 @@ pub fn write(book: &Book, format: Format, options: &Options) -> Result<Conversio
     format::write(format, book, options)
 }
 
+/// Opens a book whose name says its format. The bytes win when they clearly
+/// say otherwise; the name settles what bytes cannot tell, like plain text
+/// from Markdown.
+pub fn read_as(data: &[u8], named: Option<Format>) -> Result<(Book, Vec<Warning>), Error> {
+    let detected = Format::detect(data);
+    let textual = |f: Format| matches!(f, Format::Html | Format::Txt | Format::Markdown);
+    let format = match (named, detected) {
+        (Some(named), Some(detected)) if named.can_read() && textual(named) && textual(detected) => named,
+        (_, Some(detected)) => detected,
+        (Some(named), None) if named.can_read() => named,
+        _ => return Err(Error::UnknownFormat),
+    };
+    let mut warnings = Vec::new();
+    let book = format::read(format, data, &mut warnings)?;
+    Ok((book, warnings))
+}
+
 /// Reads and writes in one step.
 pub fn convert(data: &[u8], to: Format, options: &Options) -> Result<Conversion, Error> {
-    let (mut book, mut warnings) = read(data)?;
+    convert_from(data, None, to, options)
+}
+
+/// Reads and writes in one step, for a book whose name says its format.
+pub fn convert_from(
+    data: &[u8],
+    named: Option<Format>,
+    to: Format,
+    options: &Options,
+) -> Result<Conversion, Error> {
+    let (mut book, mut warnings) = read_as(data, named)?;
     if book.metadata.title.is_empty() {
         book.metadata.title = options.title.clone().unwrap_or_default();
     }
