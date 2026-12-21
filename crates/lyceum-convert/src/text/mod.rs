@@ -2,6 +2,7 @@
 mod aozora;
 mod markdown;
 mod plain;
+pub(crate) mod write;
 
 use crate::book::build::{page, take_data_urls, Builder};
 use crate::book::{Contents, Metadata};

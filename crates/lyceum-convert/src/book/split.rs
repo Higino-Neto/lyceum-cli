@@ -130,7 +130,7 @@ impl Book {
             let doc = &chapter.document;
             for (index, element) in doc.descendants(doc.body()) {
                 let Some(level) = heading_level(doc, element) else { continue };
-                let Some(id) = doc.attribute(element, "id") else { continue };
+                let Some(id) = heading_id(doc, index) else { continue };
                 let title = collapse(&doc.text_content(index));
                 if !title.is_empty() {
                     entries.push((level, title, format!("/{}#{id}", chapter.path)));
@@ -152,6 +152,31 @@ impl Book {
             })
             .collect();
     }
+}
+
+/// The id that leads to a title: its own, one inside it (`<h2><a
+/// id="ch1"/>`), or its parent's when it opens the parent.
+fn heading_id(doc: &Document, index: usize) -> Option<&str> {
+    let element = doc.element(index)?;
+    if let Some(id) = doc.attribute(element, "id") {
+        return Some(id);
+    }
+    if let Some(id) = doc.descendants(index).find_map(|(_, e)| doc.attribute(e, "id")) {
+        return Some(id);
+    }
+    // The nearest open element before it is its parent, if nothing but
+    // space lies between them.
+    let mut at = index;
+    while at > 0 {
+        at -= 1;
+        match &doc.nodes()[at] {
+            Node::Open(parent) => return doc.attribute(parent, "id"),
+            Node::Text(text) if doc.text(text).trim().is_empty() => {}
+            Node::Removed => {}
+            _ => return None,
+        }
+    }
+    None
 }
 
 fn heading_level(doc: &Document, element: &Element) -> Option<usize> {

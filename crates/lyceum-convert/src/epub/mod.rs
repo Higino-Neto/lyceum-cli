@@ -7,7 +7,7 @@ mod read;
 mod write;
 
 pub(crate) use read::read;
-pub(crate) use write::{write, Flavour};
+pub(crate) use write::{metadata_opf, write, Flavour};
 
 use crate::util::path;
 

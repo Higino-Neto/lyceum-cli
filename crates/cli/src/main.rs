@@ -153,7 +153,27 @@ fn formats() -> String {
             Format::ALL.into_iter().filter(|f| test(*f)).map(|f| f.to_string()).collect();
         names.join(", ")
     };
-    format!("Reads: {}.\nWrites: {}.", list(Format::can_read), list(Format::can_write))
+    let reads = wrap_words(&format!("Reads: {}.", list(Format::can_read)), 80);
+    let writes = wrap_words(&format!("Writes: {}.", list(Format::can_write)), 80);
+    format!("{reads}\n{writes}")
+}
+
+/// Words in lines of at most `width` columns, the later ones indented.
+fn wrap_words(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut column = 0;
+    for word in text.split(' ') {
+        if column > 0 && column + 1 + word.chars().count() > width {
+            out.push_str("\n       ");
+            column = 7;
+        } else if column > 0 {
+            out.push(' ');
+            column += 1;
+        }
+        out.push_str(word);
+        column += word.chars().count();
+    }
+    out
 }
 
 /// `None` when there is nothing left to do.

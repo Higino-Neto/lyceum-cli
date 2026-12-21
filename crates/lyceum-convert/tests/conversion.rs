@@ -90,6 +90,29 @@ fn azw3_reads_back_as_the_book() {
 }
 
 #[test]
+fn text_and_web_outputs_read_back() {
+    let (before, _) = read(&sample()).unwrap();
+    let titles = |b: &lyceum_convert::book::Book| b.toc.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
+    for format in [Format::Html, Format::Htmlz, Format::Markdown, Format::Txt] {
+        let data = convert(&sample(), format, &Options::default()).unwrap().data;
+        let (after, _) = lyceum_convert::read_as(&data, Some(format)).unwrap();
+        assert_eq!(letters(&after).matches("Eraumavezumdoistrês").count(), 1200, "{format}");
+        if format != Format::Txt {
+            assert_eq!(after.metadata.title, before.metadata.title, "{format}");
+        }
+        // A web page carries the contents; Markdown only its titles.
+        match format {
+            Format::Html | Format::Htmlz => assert_eq!(titles(&after), titles(&before), "{format}"),
+            Format::Markdown => assert_eq!(titles(&after), ["Um", "Seção"]),
+            _ => {}
+        }
+        if matches!(format, Format::Html | Format::Htmlz | Format::Markdown) {
+            assert!(after.resources.iter().any(|r| r.media_type == "image/png"), "{format}");
+        }
+    }
+}
+
+#[test]
 fn the_same_input_gives_the_same_bytes() {
     for format in [Format::Epub, Format::Azw3, Format::Pdf] {
         let one = convert(&sample(), format, &Options::default()).unwrap();

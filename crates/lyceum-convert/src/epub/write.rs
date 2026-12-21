@@ -218,6 +218,38 @@ fn metadata(out: &mut Output, metadata: &Metadata, identifier: &str, timestamp: 
     line(out, "meta", &[("property", "dcterms:modified")], &date_time(timestamp));
 }
 
+/// A package document with the metadata and the cover alone, for formats
+/// that carry an OPF beside their own text, like HTMLZ.
+pub(crate) fn metadata_opf(book: &Book, timestamp: u64) -> String {
+    let mut out = Output::default();
+    out.raw(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+         <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"identifier\">\n\
+         <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n",
+    );
+    metadata(&mut out, &book.metadata, &main_identifier(&book.metadata), timestamp);
+    let cover = book.cover.as_deref().and_then(|c| book.resources.iter().find(|r| r.path == c));
+    if cover.is_some() {
+        empty(&mut out, "meta", &[("name", "cover"), ("content", "cover")]);
+    }
+    out.raw("</metadata>\n<manifest>\n");
+    if let Some(cover) = cover {
+        let href = path::encode(&cover.path);
+        empty(
+            &mut out,
+            "item",
+            &[
+                ("id", "cover"),
+                ("href", &href),
+                ("media-type", &cover.media_type),
+                ("properties", "cover-image"),
+            ],
+        );
+    }
+    out.raw("</manifest>\n<spine/>\n</package>\n");
+    String::from_utf8(out.bytes).unwrap_or_default()
+}
+
 fn package_document(book: &Book, nav: &str, ncx: &str, identifier: &str, timestamp: u64) -> Vec<u8> {
     let mut out = Output::default();
     out.raw(

@@ -106,6 +106,15 @@ impl Document {
         self.nodes.len() - 1
     }
 
+    /// Removes an element with all it holds.
+    pub(crate) fn remove(&mut self, index: usize) {
+        let Some(end) = self.element(index).map(|e| e.close as usize) else { return };
+        let last = end.min(self.nodes.len() - 1);
+        for node in &mut self.nodes[index..=last] {
+            *node = Node::Removed;
+        }
+    }
+
     /// Turns elements that may hold only text but hold blocks, like a
     /// `<span>` around a heading, into `<div>`s, as checkers want.
     pub(crate) fn lift_blocks(&mut self) {

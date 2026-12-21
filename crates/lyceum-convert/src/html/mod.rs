@@ -1,7 +1,9 @@
 //! Web pages in: one HTML file, or a ZIP of pages with their pictures and
 //! styles (HTMLZ). Pages are cut into chapters at their titles.
+pub(crate) mod write;
+
 use crate::book::build::{take_data_urls, Builder};
-use crate::book::{Book, Contents, Metadata};
+use crate::book::{Book, Contents, Metadata, TocEntry};
 use crate::epub::opf_facts;
 use crate::error::Error;
 use crate::report::Warning;
@@ -20,7 +22,53 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
         builder.resource(&name, data);
     }
     builder.chapter("index.xhtml", source, false, warnings);
-    builder.finish(Contents::FromTitles, warnings)
+    let contents = take_contents(&mut builder);
+    builder.finish(contents, warnings)
+}
+
+/// A list of contents the page marks as one (`<nav role="doc-toc">`), taken
+/// out of the text to become the book's.
+fn take_contents(builder: &mut Builder) -> Contents {
+    let Some(chapter) = builder.book.chapters.first_mut() else { return Contents::FromTitles };
+    let doc = &mut chapter.document;
+    let Some(nav) = doc.descendants(0).find(|(_, e)| {
+        doc.name(e) == "nav"
+            && (doc.attribute(e, "role") == Some("doc-toc") || doc.attribute(e, "epub:type") == Some("toc"))
+    }) else {
+        return Contents::FromTitles;
+    };
+    let nav = nav.0;
+    let mut entries = Vec::new();
+    let mut depth = 0usize;
+    let end = doc.element(nav).map_or(nav, |e| e.close as usize);
+    let mut lists: Vec<usize> = Vec::new();
+    for index in nav + 1..end {
+        match doc.nodes()[index] {
+            crate::book::Node::Open(e) if doc.name(&e) == "ol" || doc.name(&e) == "ul" => {
+                depth += 1;
+                lists.push(e.close as usize);
+            }
+            crate::book::Node::Open(e) if doc.name(&e) == "a" => {
+                let Some(href) = doc.attribute(&e, "href") else { continue };
+                let (target, fragment) = path::resolve(&chapter.path, href);
+                let href =
+                    if fragment.is_empty() { format!("/{target}") } else { format!("/{target}#{fragment}") };
+                let title = crate::util::text::collapse(&doc.text_content(index));
+                entries.push(TocEntry { title, href, level: depth.max(1) });
+            }
+            crate::book::Node::Close if lists.last() == Some(&index) => {
+                lists.pop();
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    if entries.is_empty() {
+        return Contents::FromTitles;
+    }
+    doc.remove(nav);
+    builder.book.toc = entries;
+    Contents::Own
 }
 
 fn is_page(name: &str) -> bool {
@@ -73,7 +121,8 @@ fn zipped(archive: &Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error>
     builder.book.metadata =
         if metadata == Metadata::default() { first_facts.unwrap_or_default() } else { metadata };
     builder.book.cover = cover.filter(|c| builder.book.resources.iter().any(|r| &r.path == c));
-    builder.finish(Contents::FromTitles, warnings)
+    let contents = take_contents(&mut builder);
+    builder.finish(contents, warnings)
 }
 
 /// What the head of a page says about it.

@@ -199,6 +199,17 @@ struct Parser<'s> {
     harvest: Option<Harvest>,
 }
 
+/// Whether a viewport gives the page a width and a height in pixels.
+fn is_fixed_size(content: &str) -> bool {
+    let numeric = |name: &str| {
+        content
+            .split([',', ';'])
+            .filter_map(|p| p.split_once('='))
+            .any(|(n, v)| n.trim() == name && v.trim().trim_end_matches("px").parse::<f32>().is_ok())
+    };
+    numeric("width") && numeric("height")
+}
+
 fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\n' | b'\t')
 }
@@ -493,7 +504,8 @@ impl<'s> Parser<'s> {
         }
         if parent == Kind::Head {
             if name == "meta" && self.tag(first).get("name") == Some("viewport") {
-                let viewport = self.tag(first).get("content").map(str::to_owned);
+                // Only a page of fixed size; `width=device-width` is a web habit.
+                let viewport = self.tag(first).get("content").filter(|c| is_fixed_size(c)).map(str::to_owned);
                 if let Some(harvest) = &mut self.harvest {
                     harvest.viewport = viewport;
                 }

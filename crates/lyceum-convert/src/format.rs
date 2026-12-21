@@ -16,8 +16,10 @@ pub enum Format {
     /// Kindle's KF8.
     Azw3,
     Pdf,
-    /// One web page, or a ZIP of one with its pictures (HTMLZ).
+    /// One web page.
     Html,
+    /// A ZIP of a web page with its pictures and metadata.
+    Htmlz,
     /// Plain text.
     Txt,
     Markdown,
@@ -38,13 +40,14 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 13] = [
+    pub const ALL: [Format; 14] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
         Format::Mobi,
         Format::Pdf,
         Format::Html,
+        Format::Htmlz,
         Format::Txt,
         Format::Markdown,
         Format::Fb2,
@@ -70,7 +73,8 @@ impl Format {
             Format::Odt => &["odt", "ott"],
             Format::Rtf => &["rtf"],
             Format::Pdf => &["pdf"],
-            Format::Html => &["html", "htm", "xhtml", "htmlz"],
+            Format::Html => &["html", "htm", "xhtml"],
+            Format::Htmlz => &["htmlz"],
             Format::Txt => &["txt", "text"],
             Format::Markdown => &["md", "markdown"],
             Format::Fb2 => &["fb2", "fbz"],
@@ -139,7 +143,17 @@ impl Format {
     }
 
     pub fn can_write(self) -> bool {
-        matches!(self, Format::Epub | Format::Kepub | Format::Azw3 | Format::Pdf)
+        matches!(
+            self,
+            Format::Epub
+                | Format::Kepub
+                | Format::Azw3
+                | Format::Pdf
+                | Format::Html
+                | Format::Htmlz
+                | Format::Txt
+                | Format::Markdown
+        )
     }
 }
 
@@ -162,7 +176,7 @@ fn zipped(archive: &Archive) -> Option<Format> {
         return Some(Format::Cbz);
     }
     if names.iter().any(|n| n.ends_with(".html") || n.ends_with(".htm") || n.ends_with(".xhtml")) {
-        return Some(Format::Html);
+        return Some(Format::Htmlz);
     }
     // An EPUB that lost its container file.
     names.iter().any(|n| n.ends_with(".opf")).then_some(Format::Epub)
@@ -175,6 +189,7 @@ impl fmt::Display for Format {
             Format::Azw3 => "AZW3",
             Format::Pdf => "PDF",
             Format::Html => "HTML",
+            Format::Htmlz => "HTMLZ",
             Format::Txt => "TXT",
             Format::Markdown => "Markdown",
             Format::Fb2 => "FB2",
@@ -192,7 +207,7 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
     match format {
         Format::Epub => epub::read(data, warnings),
         Format::Pdf => pdf::read(data, warnings),
-        Format::Html => html::read(data, warnings),
+        Format::Html | Format::Htmlz => html::read(data, warnings),
         Format::Txt => text::read(data, false, warnings),
         Format::Markdown => text::read(data, true, warnings),
         Format::Fb2 => fb2::read(data, warnings),
@@ -204,6 +219,10 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
         Format::Odt => odt::read(data, warnings),
         Format::Rtf => rtf::read(data, warnings),
     }
+}
+
+fn plain(data: Vec<u8>) -> Result<Conversion, Error> {
+    Ok(Conversion { data, ..Conversion::default() })
 }
 
 pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Conversion, Error> {
@@ -218,6 +237,10 @@ pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Co
         }),
         Format::Azw3 => kf8::write(book, options),
         Format::Pdf => pdf::write(book, options),
+        Format::Html => plain(html::write::write(book, html::write::Packing::Single, options.timestamp)?),
+        Format::Htmlz => plain(html::write::write(book, html::write::Packing::Zipped, options.timestamp)?),
+        Format::Txt => plain(text::write::write(book, text::write::Flavour::Plain)),
+        Format::Markdown => plain(text::write::write(book, text::write::Flavour::Markdown)),
         _ => Err(Error::Unsupported { format, writing: true }),
     }
 }
