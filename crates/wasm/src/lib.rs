@@ -112,13 +112,17 @@ pub fn convert(data: &[u8], to: &str, options: &Options) -> Result<Conversion, J
     Ok(Conversion { inner })
 }
 
-/// The formats read and written, by extension, as JSON:
+/// The formats read and written, by every extension they have, as JSON:
 /// `{"read": ["epub", ...], "write": [...]}`.
 #[wasm_bindgen]
 pub fn formats() -> String {
     let list = |test: fn(Format) -> bool| {
-        let names: Vec<String> =
-            Format::ALL.into_iter().filter(|f| test(*f)).map(|f| format!("\"{}\"", f.extension())).collect();
+        let names: Vec<String> = Format::ALL
+            .into_iter()
+            .filter(|f| test(*f))
+            .flat_map(|f| f.extensions())
+            .map(|e| format!("\"{e}\""))
+            .collect();
         names.join(",")
     };
     format!("{{\"read\":[{}],\"write\":[{}]}}", list(Format::can_read), list(Format::can_write))
