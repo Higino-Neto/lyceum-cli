@@ -160,6 +160,7 @@ impl Source<'_> {
                 let mut content = parse_content(encoding::decode(&file.data))?;
                 if kobo {
                     super::kobo::strip(&mut content.document);
+                    content.styles.retain(|s| !matches!(s, RawStyle::Embedded(css) if super::kobo::is_own_style(css)));
                 }
                 return Some((content, file.damaged));
             }

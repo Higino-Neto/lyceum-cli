@@ -184,6 +184,11 @@ fn sentences(text: &str) -> Vec<&str> {
 
 /// Takes the Kobo additions out of a chapter, for reading a KEPUB as a plain
 /// EPUB: spans and the two divs go, what they held stays.
+/// The rule that comes with the divs, and nothing else.
+pub(super) fn is_own_style(css: &str) -> bool {
+    css.trim() == "div#book-inner { margin-top: 0; margin-bottom: 0; }"
+}
+
 pub(super) fn strip(doc: &mut Document) {
     let added: Vec<usize> = doc
         .descendants(0)
