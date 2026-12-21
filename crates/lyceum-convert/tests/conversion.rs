@@ -93,7 +93,9 @@ fn azw3_reads_back_as_the_book() {
 fn text_and_web_outputs_read_back() {
     let (before, _) = read(&sample()).unwrap();
     let titles = |b: &lyceum_convert::book::Book| b.toc.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
-    for format in [Format::Html, Format::Htmlz, Format::Markdown, Format::Txt, Format::Fb2, Format::Fbz] {
+    for format in
+        [Format::Html, Format::Htmlz, Format::Markdown, Format::Txt, Format::Fb2, Format::Fbz, Format::Docx]
+    {
         let data = convert(&sample(), format, &Options::default()).unwrap().data;
         let (after, _) = lyceum_convert::read_as(&data, Some(format)).unwrap();
         assert_eq!(letters(&after).matches("Eraumavezumdoistrês").count(), 1200, "{format}");
@@ -103,13 +105,31 @@ fn text_and_web_outputs_read_back() {
         // A web page carries the contents; Markdown only its titles.
         match format {
             Format::Html | Format::Htmlz => assert_eq!(titles(&after), titles(&before), "{format}"),
-            Format::Markdown | Format::Fb2 | Format::Fbz => assert_eq!(titles(&after), ["Um", "Seção"], "{format}"),
+            Format::Markdown | Format::Fb2 | Format::Fbz | Format::Docx => {
+                assert_eq!(titles(&after), ["Um", "Seção"], "{format}")
+            }
             _ => {}
         }
-        if matches!(format, Format::Html | Format::Htmlz | Format::Markdown | Format::Fb2 | Format::Fbz) {
+        if matches!(
+            format,
+            Format::Html | Format::Htmlz | Format::Markdown | Format::Fb2 | Format::Fbz | Format::Docx
+        ) {
             assert!(after.resources.iter().any(|r| r.media_type == "image/png"), "{format}");
         }
     }
+}
+
+#[test]
+fn word_keeps_notes_as_footnotes() {
+    let data = convert(&sample(), Format::Docx, &Options::default()).unwrap().data;
+    let (book, _) = lyceum_convert::read_as(&data, Some(Format::Docx)).unwrap();
+    let text = |c: &lyceum_convert::book::Chapter| c.document.text_content(c.document.body());
+    let notes: Vec<String> = book.chapters.iter().filter(|c| c.auxiliary).map(text).collect();
+    assert_eq!(notes.len(), 1, "one file of notes");
+    assert!(notes[0].contains("Uma nota."), "{notes:?}");
+    assert!(!notes[0].contains('↩'), "the way back is left out");
+    let main: String = book.chapters.iter().filter(|c| !c.auxiliary).map(text).collect();
+    assert!(!main.contains("Uma nota."), "the note is not also in the text");
 }
 
 #[test]

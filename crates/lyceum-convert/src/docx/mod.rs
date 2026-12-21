@@ -2,7 +2,9 @@
 //! lists keep Word's markers, notes a file of notes.
 mod body;
 mod numbering;
+mod parts;
 mod styles;
+pub(crate) mod write;
 mod xml;
 
 use crate::book::build::{page, Builder};

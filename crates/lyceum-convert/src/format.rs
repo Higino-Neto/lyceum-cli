@@ -159,6 +159,7 @@ impl Format {
                 | Format::Markdown
                 | Format::Fb2
                 | Format::Fbz
+                | Format::Docx
         )
     }
 }
@@ -248,6 +249,7 @@ pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Co
         Format::Htmlz => plain(html::write::write(book, html::write::Packing::Zipped, options.timestamp)?),
         Format::Txt => plain(text::write::write(book, text::write::Flavour::Plain)),
         Format::Fb2 => plain(fb2::write::write(book)),
+        Format::Docx => plain(docx::write::write(book, options.timestamp)?),
         Format::Fbz => {
             // Named after the book, in letters any system takes.
             let stem: String =
