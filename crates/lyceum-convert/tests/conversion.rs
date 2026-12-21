@@ -184,6 +184,16 @@ fn hostile_nesting_neither_panics_nor_crawls() {
 }
 
 #[test]
+fn reads_text_handed_out_in_a_zip() {
+    let text = "Chapter 1\n\nIt was a dark and stormy night, and the rain fell in torrents.\n";
+    let archive = zip(&[("book/wagahai.txt", text.as_bytes()), ("readme.txt", b"x")]);
+    assert_eq!(Format::detect(&archive), Some(Format::Txt));
+    let (book, _) = read(&archive).unwrap();
+    let all: String = book.chapters.iter().map(|c| c.document.text_content(0)).collect();
+    assert!(all.contains("stormy night"), "{all}");
+}
+
+#[test]
 fn draws_a_cover_when_there_is_none() {
     let bare = rough("<h1>Um</h1><p>Texto.</p>");
     let (book, _) = read(&convert(&bare, Format::Epub, &Options::default()).unwrap().data).unwrap();

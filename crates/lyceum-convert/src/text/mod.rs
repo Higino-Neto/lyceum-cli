@@ -76,6 +76,29 @@ pub(crate) fn read(
     markdown: bool,
     warnings: &mut Vec<Warning>,
 ) -> Result<crate::book::Book, Error> {
+    let unzipped;
+    let (data, markdown) = if data.starts_with(b"PK\x03\x04") {
+        // The largest text in the archive is the book.
+        let archive = crate::util::zip::Archive::open(data)?;
+        let is_text = |n: &str| {
+            let n = n.to_ascii_lowercase();
+            n.ends_with(".txt") || n.ends_with(".md") || n.ends_with(".markdown")
+        };
+        let read: Vec<(String, Vec<u8>)> = archive
+            .names()
+            .filter(|n| is_text(n))
+            .filter_map(|n| Some((n.to_owned(), archive.read(n)?.data)))
+            .collect();
+        let (name, text) = read
+            .into_iter()
+            .max_by_key(|(_, d)| d.len())
+            .ok_or(Error::Damaged("the archive holds no text"))?;
+        unzipped = text;
+        let lower = name.to_ascii_lowercase();
+        (&unzipped[..], markdown || lower.ends_with(".md") || lower.ends_with(".markdown"))
+    } else {
+        (data, markdown)
+    };
     let text = encoding::decode_guessing(data);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");

@@ -186,7 +186,12 @@ fn zipped(archive: &Archive) -> Option<Format> {
         return Some(Format::Htmlz);
     }
     // An EPUB that lost its container file.
-    names.iter().any(|n| n.ends_with(".opf")).then_some(Format::Epub)
+    if names.iter().any(|n| n.ends_with(".opf")) {
+        return Some(Format::Epub);
+    }
+    // Plain text, as many libraries of old books hand it out.
+    let text = |n: &String| n.ends_with(".txt") || n.ends_with(".md") || n.ends_with(".markdown");
+    names.iter().any(text).then_some(Format::Txt)
 }
 
 impl fmt::Display for Format {
