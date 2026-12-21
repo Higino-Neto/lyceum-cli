@@ -17,7 +17,16 @@ use sha1::{Digest, Sha1};
 
 const XHTML: &str = "application/xhtml+xml";
 
-pub(crate) fn write(book: &Book, timestamp: u64) -> Result<Vec<u8>, Error> {
+/// Who the EPUB is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Flavour {
+    Standard,
+    /// Kobo readers: sentences in numbered spans, which their reading
+    /// statistics, highlights and page turning rely on.
+    Kobo,
+}
+
+pub(crate) fn write(book: &Book, timestamp: u64, flavour: Flavour) -> Result<Vec<u8>, Error> {
     let mut names: FxHashSet<String> = book.chapters.iter().map(|c| c.path.to_lowercase()).collect();
     names.extend(book.resources.iter().map(|r| r.path.to_lowercase()));
     let mut free = |stem: &str, extension: &str| {
@@ -32,7 +41,7 @@ pub(crate) fn write(book: &Book, timestamp: u64) -> Result<Vec<u8>, Error> {
     let (package, nav, ncx) = (free("package", "opf"), free("nav", "xhtml"), free("toc", "ncx"));
     let identifier = main_identifier(&book.metadata);
 
-    let chapters = book.chapters.par_iter().map(|c| Packed::deflated(&c.path, chapter(c, book)));
+    let chapters = book.chapters.par_iter().map(|c| Packed::deflated(&c.path, chapter(c, book, flavour)));
     let resources = book.resources.par_iter().map(|r| {
         let packed = matches!(
             r.media_type.as_str(),
@@ -301,8 +310,8 @@ fn href(from: &str, reference: &str) -> String {
     }
 }
 
-struct Relative<'a> {
-    from: &'a str,
+pub(super) struct Relative<'a> {
+    pub from: &'a str,
 }
 
 impl Rewrite<'_> for Relative<'_> {
@@ -338,7 +347,7 @@ fn root_attributes<'a>(doc: &'a Document, root: &'a Element, language: &'a str) 
     attributes
 }
 
-fn chapter(chapter: &Chapter, book: &Book) -> Vec<u8> {
+fn chapter(chapter: &Chapter, book: &Book, flavour: Flavour) -> Vec<u8> {
     let doc = &chapter.document;
     let mut out = Output { bytes: Vec::with_capacity(doc.source.len() + 512) };
     let Some(root) = doc.element(0) else { return out.bytes };
@@ -355,10 +364,17 @@ fn chapter(chapter: &Chapter, book: &Book) -> Vec<u8> {
             Style::Embedded(css) => line(&mut out, "style", &[], css),
         }
     }
+    if flavour == Flavour::Kobo {
+        out.raw(super::kobo::STYLE);
+    }
     out.raw("</head>\n");
     let body = doc.body();
     let end = doc.element(body).map_or(body, |b| b.close as usize + 1);
-    write_nodes(doc, body..end, &mut out, &mut Relative { from: &chapter.path });
+    let mut relative = Relative { from: &chapter.path };
+    match flavour {
+        Flavour::Standard => write_nodes(doc, body..end, &mut out, &mut relative),
+        Flavour::Kobo => super::kobo::body(doc, body, &mut out, relative),
+    }
     out.raw("\n</html>\n");
     out.bytes
 }

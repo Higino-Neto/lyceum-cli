@@ -23,11 +23,21 @@ pub enum Format {
     Markdown,
     /// FictionBook, also zipped (FBZ).
     Fb2,
+    /// EPUB for Kobo readers.
+    Kepub,
 }
 
 impl Format {
-    pub const ALL: [Format; 7] =
-        [Format::Epub, Format::Azw3, Format::Pdf, Format::Html, Format::Txt, Format::Markdown, Format::Fb2];
+    pub const ALL: [Format; 8] = [
+        Format::Epub,
+        Format::Kepub,
+        Format::Azw3,
+        Format::Pdf,
+        Format::Html,
+        Format::Txt,
+        Format::Markdown,
+        Format::Fb2,
+    ];
 
     /// File extension, without the dot.
     pub fn extension(self) -> &'static str {
@@ -44,12 +54,26 @@ impl Format {
             Format::Txt => &["txt", "text"],
             Format::Markdown => &["md", "markdown"],
             Format::Fb2 => &["fb2", "fbz"],
+            Format::Kepub => &["kepub.epub", "kepub"],
         }
     }
 
     pub fn from_extension(extension: &str) -> Option<Format> {
         let extension = extension.trim_start_matches('.');
         Format::ALL.into_iter().find(|f| f.extensions().iter().any(|e| e.eq_ignore_ascii_case(extension)))
+    }
+
+    /// The format a file's name says, double extensions like `.kepub.epub`
+    /// included.
+    pub fn from_name(name: &str) -> Option<Format> {
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".kepub.epub") {
+            return Some(Format::Kepub);
+        }
+        if lower.ends_with(".fb2.zip") {
+            return Some(Format::Fb2);
+        }
+        Format::from_extension(lower.rsplit_once('.')?.1)
     }
 
     /// Recognises a file by its bytes; names lie.
@@ -88,11 +112,11 @@ impl Format {
     }
 
     pub fn can_read(self) -> bool {
-        !matches!(self, Format::Azw3)
+        !matches!(self, Format::Azw3 | Format::Kepub)
     }
 
     pub fn can_write(self) -> bool {
-        matches!(self, Format::Epub | Format::Azw3 | Format::Pdf)
+        matches!(self, Format::Epub | Format::Kepub | Format::Azw3 | Format::Pdf)
     }
 }
 
@@ -122,6 +146,7 @@ impl fmt::Display for Format {
             Format::Txt => "TXT",
             Format::Markdown => "Markdown",
             Format::Fb2 => "FB2",
+            Format::Kepub => "KEPUB",
         })
     }
 }
@@ -134,15 +159,22 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
         Format::Txt => text::read(data, false, warnings),
         Format::Markdown => text::read(data, true, warnings),
         Format::Fb2 => fb2::read(data, warnings),
+        // A KEPUB is an EPUB; the detection says so.
+        Format::Kepub => epub::read(data, warnings),
         Format::Azw3 => Err(Error::Unsupported { format, writing: false }),
     }
 }
 
 pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Conversion, Error> {
     match format {
-        Format::Epub => {
-            Ok(Conversion { data: epub::write(book, options.timestamp)?, ..Conversion::default() })
-        }
+        Format::Epub => Ok(Conversion {
+            data: epub::write(book, options.timestamp, epub::Flavour::Standard)?,
+            ..Conversion::default()
+        }),
+        Format::Kepub => Ok(Conversion {
+            data: epub::write(book, options.timestamp, epub::Flavour::Kobo)?,
+            ..Conversion::default()
+        }),
         Format::Azw3 => kf8::write(book, options),
         Format::Pdf => pdf::write(book, options),
         _ => Err(Error::Unsupported { format, writing: true }),

@@ -323,14 +323,15 @@ impl<'d> Rewrite<'d> for Writer<'_, '_> {
     }
 }
 
-/// The opening tag of an element, as written, without its id.
-fn open_tag(doc: &Document, index: usize) -> String {
+/// The opening tag of an element, as written; with its id only if asked, as
+/// an id can be in one part only.
+fn open_tag(doc: &Document, index: usize, with_id: bool) -> String {
     let Some(element) = doc.element(index) else { return String::new() };
     let mut out = Output::default();
     out.raw("<");
     out.raw(doc.name(element));
     for (name, value) in doc.attributes(element) {
-        if name != "id" {
+        if with_id || name != "id" {
             out.attribute(name, value);
         }
     }
@@ -338,7 +339,7 @@ fn open_tag(doc: &Document, index: usize) -> String {
     String::from_utf8(out.bytes).unwrap_or_default()
 }
 
-fn document(doc: &Document, holder: usize, inner: &[u8]) -> String {
+fn document(doc: &Document, holder: usize, inner: &[u8], first: bool) -> String {
     let body = doc.body();
     // Every element from the body down to the holder, opened again around the part.
     let mut chain = Vec::new();
@@ -361,9 +362,9 @@ fn document(doc: &Document, holder: usize, inner: &[u8]) -> String {
         }
     }
     source.push_str("><head><title></title></head>");
-    source.push_str(&open_tag(doc, body));
+    source.push_str(&open_tag(doc, body, first));
     for &element in &chain {
-        source.push_str(&open_tag(doc, element));
+        source.push_str(&open_tag(doc, element, first));
     }
     source.push_str(&String::from_utf8_lossy(inner));
     for &element in chain.iter().rev() {
@@ -386,7 +387,7 @@ fn cut(chapter: &Chapter, plan: &Plan, names: &[String], mover: &Mover) -> Vec<C
         let mut out = Output::default();
         let mut writer = Writer { mover, new_ids: Some(&plan.new_ids), current: 0 };
         write_nodes(doc, range.clone(), &mut out, &mut writer);
-        let source = document(doc, plan.holder, &out.bytes);
+        let source = document(doc, plan.holder, &out.bytes, n == 0);
         let Some(content) = parse_content(source) else { continue };
         parts.push(Chapter {
             path: names[n].clone(),
@@ -408,7 +409,7 @@ fn rewrite_whole(chapter: &Chapter, mover: &Mover) -> Chapter {
     let end = doc.element(body).map_or(body, |b| b.close as usize);
     let mut out = Output::default();
     write_nodes(doc, body + 1..end, &mut out, &mut Writer { mover, new_ids: None, current: 0 });
-    let document = parse_content(self::document(doc, body, &out.bytes)).map(|c| c.document);
+    let document = parse_content(self::document(doc, body, &out.bytes, true)).map(|c| c.document);
     Chapter {
         path: chapter.path.clone(),
         title: chapter.title.clone(),

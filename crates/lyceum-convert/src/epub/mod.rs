@@ -1,12 +1,13 @@
 //! EPUB 2 and 3 in, EPUB 3 out.
 mod fonts;
+mod kobo;
 mod navigation;
 mod package;
 mod read;
 mod write;
 
 pub(crate) use read::read;
-pub(crate) use write::write;
+pub(crate) use write::{write, Flavour};
 
 use crate::util::path;
 

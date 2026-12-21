@@ -230,7 +230,7 @@ fn read_file(path: &Path) -> Result<Vec<u8>, Problem> {
 
 /// The format a file name asks for.
 fn format_of(path: &Path) -> Option<Format> {
-    Format::from_extension(&path.extension()?.to_string_lossy()).filter(|f| f.can_write())
+    Format::from_name(&path.file_name()?.to_string_lossy()).filter(|f| f.can_write())
 }
 
 /// Whether a file found in a folder looks like a book this can read.
@@ -299,6 +299,11 @@ fn target(input: &Path, inside: Option<&Path>, folder: Option<&Path>, format: Fo
         (Some(folder), None) => folder.join(name),
         (None, _) => input.to_path_buf(),
     };
+    // `book.kepub.epub` replaces both extensions of a source that had them.
+    let mut base = base;
+    if base.to_string_lossy().to_ascii_lowercase().ends_with(".kepub.epub") {
+        base.set_extension("");
+    }
     base.with_extension(format.extension())
 }
 
@@ -334,7 +339,7 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
         if !stdin {
             options.title = job.input.file_stem().map(|s| s.to_string_lossy().into_owned());
         }
-        let named = job.input.extension().and_then(|e| Format::from_extension(&e.to_string_lossy()));
+        let named = job.input.file_name().and_then(|n| Format::from_name(&n.to_string_lossy()));
         let result = convert_from(&input, named, job.format, &options).map_err(|e| {
             let kind = match e {
                 lyceum_convert::Error::UnknownFormat | lyceum_convert::Error::Unsupported { .. } => {

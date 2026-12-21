@@ -145,7 +145,13 @@ impl Source<'_> {
             let item = &self.items[planned.item];
             if item.is_content() {
                 let file = self.archive.read(&item.path)?;
-                return Some((parse_content(encoding::decode(&file.data))?, file.damaged));
+                let kobo = memmem::find(&file.data, b"koboSpan").is_some()
+                    || memmem::find(&file.data, b"book-columns").is_some();
+                let mut content = parse_content(encoding::decode(&file.data))?;
+                if kobo {
+                    super::kobo::strip(&mut content.document);
+                }
+                return Some((content, file.damaged));
             }
             // A picture in the reading order becomes a page that shows it.
             let picture = item.media_type.starts_with("image/") && self.archive.find(&item.path).is_some();

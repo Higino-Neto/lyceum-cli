@@ -48,6 +48,9 @@ pub(crate) trait Rewrite<'d> {
     fn text(&mut self, text: &str, out: &mut Output) {
         out.text(text);
     }
+
+    /// Called before each node is written, with its index.
+    fn position(&mut self, _index: usize) {}
 }
 
 /// Writes the document as it is.
@@ -68,6 +71,7 @@ pub(crate) fn write_nodes<'d>(
     let mut stack: Vec<(Namespace, Option<&Element>)> = Vec::new();
     let mut at = range.start;
     while at < range.end {
+        rewrite.position(at);
         match &doc.nodes()[at] {
             Node::Removed => {}
             Node::Text(text) => rewrite.text(doc.text(text), out),

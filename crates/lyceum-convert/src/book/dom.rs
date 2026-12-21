@@ -195,6 +195,16 @@ impl Document {
         self.attributes[attribute].value = self.add(value);
     }
 
+    /// Takes an element out and leaves what it holds in its place.
+    pub(crate) fn unwrap(&mut self, index: usize) {
+        if let Some(Node::Open(element)) = self.nodes.get(index).copied() {
+            self.nodes[index] = Node::Removed;
+            if let Some(close) = self.nodes.get_mut(element.close as usize) {
+                *close = Node::Removed;
+            }
+        }
+    }
+
     pub(crate) fn remove_attribute(&mut self, index: usize, name: &str) {
         let Some(&element) = self.element(index) else { return };
         let range = Self::attribute_range(&element);
