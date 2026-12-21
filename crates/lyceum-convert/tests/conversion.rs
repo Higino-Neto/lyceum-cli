@@ -258,6 +258,12 @@ fn damaged_epubs_never_panic() {
     damage(&sample(), 300, &[Format::Epub, Format::Azw3]);
     let azw3 = convert(&sample(), Format::Azw3, &Options::default()).unwrap().data;
     damage(&azw3, 300, &[Format::Epub]);
+    let rtf = br"{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Times;}}{\stylesheet{\s1 heading 1;}}{\info{\title T}}
+\pard\s1 Um\par\pard Caf\'e9 \u8212? {\b negrito}{\footnote \pard Nota.\par}\par
+\trowd\clmrg\cellx1000\cellx2000\pard\intbl A\cell B\cell\row
+{\field{\*\fldinst HYPERLINK \"https://example.org\"}{\fldrslt link}}\par
+{\pict\pngblip\picwgoal300 89504e470d0a1a0a}\par}";
+    damage(rtf, 300, &[Format::Epub]);
     damage(&sample(), 12, &[Format::Pdf]);
 }
 

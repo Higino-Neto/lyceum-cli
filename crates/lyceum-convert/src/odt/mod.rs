@@ -244,9 +244,10 @@ impl<'a> Reader<'a> {
                 "section" | "index-body" | "table-of-content" | "alphabetical-index"
                 | "illustration-index" | "bibliography" | "user-index" | "object-index" | "table-index"
                 | "deletion"
-                    if self.name(child) != "deletion" => {
-                        self.blocks(child);
-                    }
+                    if self.name(child) != "deletion" =>
+                {
+                    self.blocks(child);
+                }
                 _ => {}
             }
         }

@@ -33,6 +33,7 @@ mod odt;
 mod options;
 mod pdf;
 mod report;
+mod rtf;
 mod text;
 mod util;
 

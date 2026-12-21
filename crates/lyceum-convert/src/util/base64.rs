@@ -27,6 +27,12 @@ pub fn decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Bytes written as pairs of hexadecimal digits; a lone last digit is dropped.
+pub fn decode_hex(digits: &[u8]) -> Option<Vec<u8>> {
+    let value = |d: u8| (d as char).to_digit(16).map(|v| v as u8);
+    digits.as_chunks::<2>().0.iter().map(|pair| Some(value(pair[0])? << 4 | value(pair[1])?)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -6,7 +6,7 @@ use crate::book::Book;
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::zip::Archive;
-use crate::{comic, docx, epub, fb2, html, kf8, mobi, odt, pdf, text, Conversion, Options};
+use crate::{comic, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Options};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,10 +33,12 @@ pub enum Format {
     Docx,
     /// An OpenDocument text.
     Odt,
+    /// Rich Text Format.
+    Rtf,
 }
 
 impl Format {
-    pub const ALL: [Format; 12] = [
+    pub const ALL: [Format; 13] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -49,6 +51,7 @@ impl Format {
         Format::Cbz,
         Format::Docx,
         Format::Odt,
+        Format::Rtf,
     ];
 
     /// File extension, without the dot.
@@ -65,6 +68,7 @@ impl Format {
             Format::Cbz => &["cbz"],
             Format::Docx => &["docx", "docm", "dotx"],
             Format::Odt => &["odt", "ott"],
+            Format::Rtf => &["rtf"],
             Format::Pdf => &["pdf"],
             Format::Html => &["html", "htm", "xhtml", "htmlz"],
             Format::Txt => &["txt", "text"],
@@ -96,6 +100,9 @@ impl Format {
     pub fn detect(data: &[u8]) -> Option<Format> {
         if mobi::is_palm_book(data) {
             return Some(if mobi::has_kf8(data) { Format::Azw3 } else { Format::Mobi });
+        }
+        if rtf::is_rtf(data) {
+            return Some(Format::Rtf);
         }
         // Some programs write a few bytes before the header.
         if memchr::memmem::find(&data[..data.len().min(1024)], b"%PDF-").is_some() {
@@ -176,6 +183,7 @@ impl fmt::Display for Format {
             Format::Cbz => "CBZ",
             Format::Docx => "DOCX",
             Format::Odt => "ODT",
+            Format::Rtf => "RTF",
         })
     }
 }
@@ -194,6 +202,7 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
         Format::Cbz => comic::read(data, warnings),
         Format::Docx => docx::read(data, warnings),
         Format::Odt => odt::read(data, warnings),
+        Format::Rtf => rtf::read(data, warnings),
     }
 }
 
