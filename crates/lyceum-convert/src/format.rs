@@ -6,7 +6,7 @@ use crate::book::Book;
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::zip::Archive;
-use crate::{epub, fb2, html, kf8, mobi, pdf, text, Conversion, Options};
+use crate::{comic, epub, fb2, html, kf8, mobi, pdf, text, Conversion, Options};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,10 +27,12 @@ pub enum Format {
     Kepub,
     /// The older Kindle format, and PalmDoc text.
     Mobi,
+    /// A comic: a ZIP of pictures.
+    Cbz,
 }
 
 impl Format {
-    pub const ALL: [Format; 9] = [
+    pub const ALL: [Format; 10] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -40,6 +42,7 @@ impl Format {
         Format::Txt,
         Format::Markdown,
         Format::Fb2,
+        Format::Cbz,
     ];
 
     /// File extension, without the dot.
@@ -53,6 +56,7 @@ impl Format {
             Format::Epub => &["epub"],
             Format::Azw3 => &["azw3"],
             Format::Mobi => &["mobi", "azw", "prc", "pdb"],
+            Format::Cbz => &["cbz"],
             Format::Pdf => &["pdf"],
             Format::Html => &["html", "htm", "xhtml", "htmlz"],
             Format::Txt => &["txt", "text"],
@@ -133,6 +137,9 @@ fn zipped(archive: &Archive) -> Option<Format> {
     if names.iter().any(|n| n.ends_with(".fb2")) {
         return Some(Format::Fb2);
     }
+    if comic::is_comic(&names) {
+        return Some(Format::Cbz);
+    }
     if names.iter().any(|n| n.ends_with(".html") || n.ends_with(".htm") || n.ends_with(".xhtml")) {
         return Some(Format::Html);
     }
@@ -152,6 +159,7 @@ impl fmt::Display for Format {
             Format::Fb2 => "FB2",
             Format::Kepub => "KEPUB",
             Format::Mobi => "MOBI",
+            Format::Cbz => "CBZ",
         })
     }
 }
@@ -167,6 +175,7 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
         // A KEPUB is an EPUB; the detection says so.
         Format::Kepub => epub::read(data, warnings),
         Format::Azw3 | Format::Mobi => mobi::read(data, warnings),
+        Format::Cbz => comic::read(data, warnings),
     }
 }
 

@@ -23,7 +23,9 @@ type Listed<P> = (String, usize, Option<P>);
 /// EXTH facts this reader uses.
 const KF8_BOUNDARY: u32 = 121;
 const COVER: u32 = 201;
-const RESOLUTION: u32 = 307;
+/// Size of fixed-layout pages; containers repeat it as 538.
+const RESOLUTION: u32 = 126;
+const CONTAINER_RESOLUTION: u32 = 538;
 
 /// Whether the bytes are a Palm database of a Kindle book or of plain text.
 pub(crate) fn is_palm_book(data: &[u8]) -> bool {
@@ -447,10 +449,17 @@ impl<'a, 'b> Kf8<'a, 'b> {
         let contents = if toc.is_empty() { Contents::FromTitles } else { Contents::Own };
         builder.book.toc = toc;
         let fixed = builder.book.metadata.fixed_layout;
-        let viewport = self.header.facts(RESOLUTION).next().and_then(|r| {
-            let (w, h) = r.split_once('x')?;
-            Some(format!("width={}, height={}", w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?))
-        });
+        let viewport =
+            self.header.facts(RESOLUTION).chain(self.header.facts(CONTAINER_RESOLUTION)).next().and_then(
+                |r| {
+                    let (w, h) = r.split_once('x')?;
+                    Some(format!(
+                        "width={}, height={}",
+                        w.trim().parse::<u32>().ok()?,
+                        h.trim().parse::<u32>().ok()?
+                    ))
+                },
+            );
         let mut book = builder.finish(contents, warnings)?;
         if fixed {
             for chapter in &mut book.chapters {

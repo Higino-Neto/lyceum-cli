@@ -28,6 +28,8 @@ pub(super) struct Map {
     pub thumbnail: Option<usize>,
     pub has_fonts: bool,
     pub vertical: Option<&'static str>,
+    /// Size of fixed-layout pages, which readers then show whole.
+    pub resolution: Option<(u32, u32)>,
 }
 
 /// The name a library knows the book by.
@@ -124,6 +126,12 @@ fn extended(metadata: &Metadata, title: &str, map: &Map) -> Vec<u8> {
     };
     out.text(525, map.vertical.unwrap_or(if right_to_left { "horizontal-rl" } else { "" }));
     out.text(527, if right_to_left { "rtl" } else { "" });
+    if let Some((width, height)) = map.resolution {
+        out.text(122, "true");
+        out.text(126, &format!("{width}x{height}"));
+        // Pages zoom by panel only when the maker says so.
+        out.text(132, "false");
+    }
     // Says that the fonts of the publisher are there to be used.
     out.text(528, if map.has_fonts { "true" } else { "" });
     out.finish()

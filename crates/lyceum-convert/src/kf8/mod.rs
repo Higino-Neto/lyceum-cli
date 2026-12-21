@@ -58,7 +58,18 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
         place: layout.find(&entry.href).unwrap_or(Place::default()),
     };
     let contents = Contents::new(book.toc.iter().map(item).collect(), layout.length as u32);
-    report_losses(&written, metadata.fixed_layout, &mut warnings);
+    // Pages of a fixed size stay so; the size of the first is the book's.
+    let resolution = metadata
+        .fixed_layout
+        .then(|| {
+            book.chapters
+                .iter()
+                .map(|c| c.viewport.as_deref().and_then(viewport_size))
+                .collect::<Option<Vec<_>>>()
+        })
+        .flatten()
+        .and_then(|sizes| sizes.first().copied());
+    report_losses(&written, metadata.fixed_layout && resolution.is_none(), &mut warnings);
 
     // The text, and where each flow ends.
     let mut text = Vec::with_capacity(layout.length + flows.sheets.iter().map(String::len).sum::<usize>());
@@ -100,6 +111,7 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
         thumbnail: resources.thumbnail,
         has_fonts: resources.has_fonts,
         vertical: flows.vertical,
+        resolution,
     };
     let first = header::first_record(metadata, &map);
     let flow_map = flow_record(&ends);
@@ -135,6 +147,21 @@ fn fill_blanks(written: &mut [Written], layout: &Layout, first_flow: usize) -> V
         }
     }
     drawings
+}
+
+/// Width and height of `width=W, height=H`.
+fn viewport_size(viewport: &str) -> Option<(u32, u32)> {
+    let mut size = (None, None);
+    for part in viewport.split([',', ';']) {
+        let (name, value) = part.split_once('=')?;
+        let value = value.trim().trim_end_matches("px").parse().ok();
+        match name.trim() {
+            "width" => size.0 = value,
+            "height" => size.1 = value,
+            _ => {}
+        }
+    }
+    Some((size.0?, size.1?))
 }
 
 fn report_losses(written: &[Written], fixed_layout: bool, warnings: &mut Vec<Warning>) {

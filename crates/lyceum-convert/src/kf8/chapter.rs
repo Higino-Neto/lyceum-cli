@@ -142,6 +142,11 @@ impl<'a> Writer<'a> {
         out.raw(">\n<head>\n<meta charset=\"utf-8\"/>\n<title>");
         out.text(&chapter.title);
         out.raw("</title>\n");
+        if let Some(viewport) = &chapter.viewport {
+            out.raw("<meta name=\"viewport\"");
+            out.attribute("content", viewport);
+            out.raw("/>\n");
+        }
         for sheet in sheets {
             // Flow 0 is the text.
             let href = format!("kindle:flow:{}?mime=text/css", base32(*sheet as u32 + 1, 4));

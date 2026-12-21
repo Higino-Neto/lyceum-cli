@@ -16,6 +16,7 @@
 //! whatever a document asks for. To change a book on the way, use [`read`] and
 //! [`write()`] and edit the [`Book`] in between.
 pub mod book;
+mod comic;
 mod css;
 mod epub;
 mod error;
