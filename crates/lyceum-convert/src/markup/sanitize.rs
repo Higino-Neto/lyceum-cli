@@ -124,6 +124,15 @@ pub(super) fn element(name: &str, parent: &str, tag: &mut Tag) -> Verdict {
         known if is_content(known) => known,
         _ => return Verdict::Unwrap,
     };
+    // Between the rows of a table, only table parts may stand; what old
+    // files leave there, like empty anchors, goes.
+    let table_part = matches!(
+        target,
+        "tr" | "td" | "th" | "tbody" | "thead" | "tfoot" | "caption" | "col" | "colgroup" | "style"
+    );
+    if matches!(parent, "table" | "tbody" | "thead" | "tfoot" | "tr") && !table_part {
+        return Verdict::Remove;
+    }
     if tag.doc.attributes.len() > tag.first {
         identity(target, tag);
         presentation(target, tag, &mut style);
@@ -131,6 +140,9 @@ pub(super) fn element(name: &str, parent: &str, tag: &mut Tag) -> Verdict {
         if matches!((tag.get("lang"), tag.get("xml:lang")), (Some(a), Some(b)) if a != b) {
             tag.take("lang");
         }
+    }
+    if target == "li" && parent != "ol" {
+        tag.take("value");
     }
     tag.add_style(&style);
     if target == "img" && tag.get("alt").is_none() {

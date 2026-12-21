@@ -101,7 +101,7 @@ pub(super) fn verify(record: &[u8], expected: &[u8]) -> bool {
     decompress(record).is_some_and(|text| text == expected)
 }
 
-pub(super) fn decompress(record: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn decompress(record: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(RECORD);
     let mut i = 0;
     while let Some(&byte) = record.get(i) {

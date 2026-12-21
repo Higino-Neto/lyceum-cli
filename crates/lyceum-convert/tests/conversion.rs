@@ -69,6 +69,27 @@ fn epub_to_azw3_keeps_the_book() {
 }
 
 #[test]
+fn azw3_reads_back_as_the_book() {
+    let (before, _) = read(&sample()).unwrap();
+    let azw3 = convert(&sample(), Format::Azw3, &Options::default()).unwrap().data;
+    assert_eq!(Format::detect(&azw3), Some(Format::Azw3));
+    let (after, _) = read(&azw3).unwrap();
+    assert_eq!(after.metadata.title, before.metadata.title);
+    assert_eq!(after.metadata.authors().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Ana Lima", "Rui Sá"]);
+    assert_eq!(after.metadata.identifier("isbn"), Some("9780306406157"));
+    let titles =
+        |b: &lyceum_convert::book::Book| b.toc.iter().map(|e| (e.title.clone(), e.level)).collect::<Vec<_>>();
+    assert_eq!(titles(&after), titles(&before));
+    assert!(after.cover.is_some());
+    assert_eq!(letters(&after).matches("Eraumavezumdoistrês").count(), 1200);
+    // Every entry of the contents leads somewhere, and it reads back as a valid EPUB.
+    let epub = write(&after, Format::Epub, &Options::default()).unwrap();
+    let (again, warnings) = read(&epub.data).unwrap();
+    assert!(!warnings.iter().any(|w| matches!(w, Warning::BrokenLinks { .. })), "{warnings:?}");
+    assert_eq!(titles(&again), titles(&before));
+}
+
+#[test]
 fn the_same_input_gives_the_same_bytes() {
     for format in [Format::Epub, Format::Azw3, Format::Pdf] {
         let one = convert(&sample(), format, &Options::default()).unwrap();
@@ -119,11 +140,13 @@ fn rough_books_convert_too() {
 #[test]
 fn says_what_is_wrong() {
     let read = |data: &[u8]| read(data).err().unwrap();
-    assert_eq!(read(b"hello"), Error::UnknownFormat);
+    assert_eq!(read(b"\x00\x01\x02\x03hello\x00"), Error::UnknownFormat);
     assert_eq!(read(&zip(&[("a.txt", b"hello")])), Error::UnknownFormat);
     assert!(matches!(read(&sample()[..5000]), Error::Damaged(_)));
-    let azw3 = convert(&sample(), Format::Azw3, &Options::default()).unwrap().data;
-    assert!(matches!(read(&azw3), Error::Unsupported { format: Format::Azw3, writing: false }));
+    let mut azw3 = convert(&sample(), Format::Azw3, &Options::default()).unwrap().data;
+    let first = u32::from_be_bytes(azw3[78..82].try_into().unwrap()) as usize;
+    azw3[first + 13] = 2;
+    assert_eq!(read(&azw3), Error::Protected);
     let locked = "<encryption><EncryptedData><EncryptionMethod Algorithm='aes'/><CipherData><CipherReference URI='OPS/a.html'/>\
                   </CipherData></EncryptedData></encryption>";
     let data = zip(&[
@@ -233,6 +256,8 @@ fn text_hidden_behind_a_picture_is_reported() {
 #[test]
 fn damaged_epubs_never_panic() {
     damage(&sample(), 300, &[Format::Epub, Format::Azw3]);
+    let azw3 = convert(&sample(), Format::Azw3, &Options::default()).unwrap().data;
+    damage(&azw3, 300, &[Format::Epub]);
     damage(&sample(), 12, &[Format::Pdf]);
 }
 

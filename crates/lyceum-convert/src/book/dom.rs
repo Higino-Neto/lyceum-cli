@@ -106,6 +106,45 @@ impl Document {
         self.nodes.len() - 1
     }
 
+    /// Turns elements that may hold only text but hold blocks, like a
+    /// `<span>` around a heading, into `<div>`s, as checkers want.
+    pub(crate) fn lift_blocks(&mut self) {
+        let mut stack: Vec<usize> = Vec::new();
+        let mut lift: Vec<usize> = Vec::new();
+        for index in 0..self.nodes.len() {
+            match self.nodes[index] {
+                Node::Open(element) => {
+                    if element.namespace == Namespace::Html && is_block(self.get(element.name)) {
+                        for &open in stack.iter().rev() {
+                            let Node::Open(outer) = self.nodes[open] else { break };
+                            let name = self.get(outer.name);
+                            if outer.namespace != Namespace::Html || !(is_text_only(name) || name == "a") {
+                                break;
+                            }
+                            if name != "a" {
+                                lift.push(open);
+                            }
+                        }
+                    }
+                    stack.push(index);
+                }
+                Node::Close => {
+                    stack.pop();
+                }
+                _ => {}
+            }
+        }
+        if lift.is_empty() {
+            return;
+        }
+        let div = self.add("div");
+        for open in lift {
+            if let Node::Open(element) = &mut self.nodes[open] {
+                element.name = div;
+            }
+        }
+    }
+
     /// Ends the element opened at `open`.
     pub(crate) fn close(&mut self, open: usize) {
         let at = self.push(Node::Close) as u32;
@@ -223,6 +262,73 @@ impl Document {
             self.nodes[index] = Node::Text(Text(self.add(text)));
         }
     }
+}
+
+fn is_block(name: &str) -> bool {
+    matches!(
+        name,
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "details"
+            | "dialog"
+            | "div"
+            | "dl"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "main"
+            | "nav"
+            | "ol"
+            | "p"
+            | "pre"
+            | "section"
+            | "table"
+            | "ul"
+    )
+}
+
+/// Elements whose content must be text and inline elements only.
+fn is_text_only(name: &str) -> bool {
+    matches!(
+        name,
+        "p" | "span"
+            | "b"
+            | "i"
+            | "em"
+            | "strong"
+            | "small"
+            | "s"
+            | "u"
+            | "sub"
+            | "sup"
+            | "code"
+            | "abbr"
+            | "cite"
+            | "q"
+            | "dfn"
+            | "kbd"
+            | "samp"
+            | "var"
+            | "mark"
+            | "bdi"
+            | "bdo"
+            | "time"
+            | "data"
+            | "label"
+    )
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use crate::book::Book;
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::zip::Archive;
-use crate::{epub, fb2, html, kf8, pdf, text, Conversion, Options};
+use crate::{epub, fb2, html, kf8, mobi, pdf, text, Conversion, Options};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,13 +25,16 @@ pub enum Format {
     Fb2,
     /// EPUB for Kobo readers.
     Kepub,
+    /// The older Kindle format, and PalmDoc text.
+    Mobi,
 }
 
 impl Format {
-    pub const ALL: [Format; 8] = [
+    pub const ALL: [Format; 9] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
+        Format::Mobi,
         Format::Pdf,
         Format::Html,
         Format::Txt,
@@ -49,6 +52,7 @@ impl Format {
         match self {
             Format::Epub => &["epub"],
             Format::Azw3 => &["azw3"],
+            Format::Mobi => &["mobi", "azw", "prc", "pdb"],
             Format::Pdf => &["pdf"],
             Format::Html => &["html", "htm", "xhtml", "htmlz"],
             Format::Txt => &["txt", "text"],
@@ -78,8 +82,8 @@ impl Format {
 
     /// Recognises a file by its bytes; names lie.
     pub fn detect(data: &[u8]) -> Option<Format> {
-        if data.get(60..68) == Some(b"BOOKMOBI") {
-            return Some(Format::Azw3);
+        if mobi::is_palm_book(data) {
+            return Some(if mobi::has_kf8(data) { Format::Azw3 } else { Format::Mobi });
         }
         // Some programs write a few bytes before the header.
         if memchr::memmem::find(&data[..data.len().min(1024)], b"%PDF-").is_some() {
@@ -112,7 +116,7 @@ impl Format {
     }
 
     pub fn can_read(self) -> bool {
-        !matches!(self, Format::Azw3 | Format::Kepub)
+        !matches!(self, Format::Kepub)
     }
 
     pub fn can_write(self) -> bool {
@@ -147,6 +151,7 @@ impl fmt::Display for Format {
             Format::Markdown => "Markdown",
             Format::Fb2 => "FB2",
             Format::Kepub => "KEPUB",
+            Format::Mobi => "MOBI",
         })
     }
 }
@@ -161,7 +166,7 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
         Format::Fb2 => fb2::read(data, warnings),
         // A KEPUB is an EPUB; the detection says so.
         Format::Kepub => epub::read(data, warnings),
-        Format::Azw3 => Err(Error::Unsupported { format, writing: false }),
+        Format::Azw3 | Format::Mobi => mobi::read(data, warnings),
     }
 }
 

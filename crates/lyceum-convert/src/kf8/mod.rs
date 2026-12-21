@@ -11,7 +11,7 @@ mod header;
 mod index;
 mod layout;
 mod pages;
-mod palmdoc;
+pub(crate) mod palmdoc;
 mod resources;
 
 use crate::book::{Book, Chapter};

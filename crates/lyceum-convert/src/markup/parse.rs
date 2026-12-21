@@ -77,7 +77,8 @@ pub(crate) fn parse_content(source: String) -> Option<Content> {
         Ok(result) => (result, false),
         Err(_) => (run(repair::to_xhtml(&source), Some(Harvest::default())).ok()?, true),
     };
-    let (document, harvest) = result;
+    let (mut document, harvest) = result;
+    document.lift_blocks();
     let Harvest { title, styles, viewport, removed, mended } = harvest.unwrap_or_default();
     Some(Content {
         document,
