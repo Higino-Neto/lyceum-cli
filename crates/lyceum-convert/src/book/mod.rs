@@ -27,6 +27,7 @@ pub use appearance::{Appearance, Paragraphs};
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
 pub use metadata::{Contributor, Direction, Identifier, Metadata, Series};
+pub use split::Titles;
 pub(crate) use split::{Contents, LARGEST_CHAPTER};
 pub use typography::Punctuation;
 

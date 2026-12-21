@@ -4,6 +4,7 @@
 //! moving a part of a chapter to a file of its own only changes the paths of
 //! the references to the ids it holds.
 use super::{Book, Chapter, Document, Element, Node, TocEntry};
+use crate::layout::style::{Matcher, Places};
 use crate::markup::{parse_content, write_nodes, Output, Rewrite};
 use crate::util::text::collapse;
 use rayon::prelude::*;
@@ -21,6 +22,66 @@ pub(crate) enum Contents {
     FromTitles,
 }
 
+/// Which elements are titles, and before which a new chapter starts. By
+/// default the titles are `h1` to `h3`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Titles {
+    /// Selectors of levels 1, 2 and 3.
+    pub(crate) levels: [Option<Matcher>; 3],
+    pub(crate) breaks: Option<Matcher>,
+}
+
+impl Titles {
+    /// `None` when a selector cannot be read.
+    pub fn set_level(&mut self, level: usize, selectors: &str) -> Option<()> {
+        *self.levels.get_mut(level.checked_sub(1)?)? = Some(Matcher::parse(selectors)?);
+        Some(())
+    }
+
+    pub fn set_breaks(&mut self, selectors: &str) -> Option<()> {
+        self.breaks = Some(Matcher::parse(selectors)?);
+        Some(())
+    }
+
+    fn is_custom(&self) -> bool {
+        self.levels.iter().any(Option::is_some)
+    }
+}
+
+/// Titles in one chapter.
+struct Finder<'a> {
+    titles: &'a Titles,
+    places: Option<Places>,
+}
+
+impl<'a> Finder<'a> {
+    fn new(titles: &'a Titles, doc: &Document) -> Self {
+        let custom = titles.is_custom() || titles.breaks.is_some();
+        Finder { titles, places: custom.then(|| Matcher::places(doc)) }
+    }
+
+    fn level(&self, doc: &Document, index: usize, element: &Element) -> Option<usize> {
+        match &self.places {
+            Some(places) if self.titles.is_custom() => {
+                let found = self
+                    .titles
+                    .levels
+                    .iter()
+                    .position(|m| m.as_ref().is_some_and(|m| m.matches(doc, places, index)));
+                found.map(|l| l + 1)
+            }
+            _ => heading_level(doc, element),
+        }
+    }
+
+    fn breaks(&self, doc: &Document, index: usize) -> bool {
+        match (&self.titles.breaks, &self.places) {
+            (Some(breaks), Some(places)) => breaks.matches(doc, places, index),
+            _ => false,
+        }
+    }
+}
+
 /// A chapter, cut in parts.
 struct Plan {
     /// Ranges of the top-level elements of each part, in node indexes.
@@ -36,12 +97,17 @@ impl Book {
     /// their own, before their titles; and finds the contents in the titles when
     /// asked to.
     pub(crate) fn restructure(&mut self, largest: usize, contents: Contents) {
+        self.restructure_by(largest, contents, &Titles::default());
+    }
+
+    /// As [`Book::restructure`], with titles and breaks the reader chose.
+    pub(crate) fn restructure_by(&mut self, largest: usize, contents: Contents, titles: &Titles) {
         if self.metadata.fixed_layout {
             return;
         }
-        let wanted_titles = contents == Contents::FromTitles;
+        let wanted_titles = contents == Contents::FromTitles || titles.is_custom();
         let plans: Vec<Option<Plan>> =
-            self.chapters.par_iter().map(|chapter| plan(chapter, largest, wanted_titles)).collect();
+            self.chapters.par_iter().map(|chapter| plan(chapter, largest, wanted_titles, titles)).collect();
         if plans.iter().all(Option::is_none) {
             return;
         }
@@ -121,18 +187,19 @@ impl Book {
             *start = mover.place(start);
         }
         if wanted_titles {
-            self.contents_from_titles();
+            self.contents_from_titles(titles);
         }
     }
 
     /// Contents made of the titles of the chapters, `h1` to `h3`, when there
     /// are more of those than entries in the contents.
-    fn contents_from_titles(&mut self) {
+    fn contents_from_titles(&mut self, titles: &Titles) {
         let mut entries: Vec<(usize, String, String)> = Vec::new();
         for chapter in self.chapters.iter().filter(|c| !c.auxiliary) {
             let doc = &chapter.document;
+            let finder = Finder::new(titles, doc);
             for (index, element) in doc.descendants(doc.body()) {
-                let Some(level) = heading_level(doc, element) else { continue };
+                let Some(level) = finder.level(doc, index, element) else { continue };
                 let Some(id) = heading_id(doc, index) else { continue };
                 let title = collapse(&doc.text_content(index));
                 if !title.is_empty() {
@@ -140,7 +207,8 @@ impl Book {
                 }
             }
         }
-        if entries.len() <= self.toc.len() {
+        // Titles the reader named replace the book's own list.
+        if entries.is_empty() || (entries.len() <= self.toc.len() && !titles.is_custom()) {
             return;
         }
         // The highest level used is the top, and none skips one below it.
@@ -192,12 +260,13 @@ fn heading_level(doc: &Document, element: &Element) -> Option<usize> {
 }
 
 /// Where to cut a chapter; `None` to leave it whole.
-fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> {
+fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool, titles: &Titles) -> Option<Plan> {
     // Pages off the reading order must each be linked to: they stay whole.
     if chapter.viewport.is_some() || chapter.auxiliary {
         return None;
     }
     let doc = &chapter.document;
+    let finder = Finder::new(titles, doc);
     let mut holder = doc.body();
     // A body that wraps everything in one element: cut inside it.
     loop {
@@ -228,7 +297,7 @@ fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> 
     let whole = top.first().map_or(0, |f| size(f.0, top.last().map_or(f.0, |l| l.1.close as usize + 1)));
 
     // Titles that open a new chapter: the highest level that appears twice.
-    let levels: Vec<Option<usize>> = top.iter().map(|(i, e)| opening_level(doc, *i, e)).collect();
+    let levels: Vec<Option<usize>> = top.iter().map(|(i, e)| opening_level(doc, &finder, *i, e)).collect();
     let cut_level = (1..=3).find(|l| levels.iter().filter(|x| **x == Some(*l)).count() >= 2);
     let by_titles = cut_level.is_some() && (whole > largest / 4 || wanted_titles);
 
@@ -236,7 +305,8 @@ fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> 
     let mut running = 0;
     for (k, (index, element)) in top.iter().enumerate() {
         let here = size(*index, element.close as usize + 1);
-        let title = by_titles && k > 0 && levels[k].is_some_and(|l| Some(l) <= cut_level);
+        let title = (by_titles && k > 0 && levels[k].is_some_and(|l| Some(l) <= cut_level))
+            || (k > 0 && finder.breaks(doc, *index));
         let full = running > 0 && running + here > largest;
         if title || full {
             starts.push(k);
@@ -249,7 +319,7 @@ fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> 
         let ids: FxHashSet<&str> = doc.descendants(0).filter_map(|(_, e)| doc.attribute(e, "id")).collect();
         let mut n = 0;
         for (index, element) in doc.descendants(holder) {
-            if heading_level(doc, element).is_some() && doc.attribute(element, "id").is_none() {
+            if finder.level(doc, index, element).is_some() && doc.attribute(element, "id").is_none() {
                 let id = loop {
                     n += 1;
                     let id = format!("title-{n}");
@@ -277,13 +347,13 @@ fn plan(chapter: &Chapter, largest: usize, wanted_titles: bool) -> Option<Plan> 
 
 /// The level of the title that opens this element: a heading, or a section
 /// whose first element is one.
-fn opening_level(doc: &Document, index: usize, element: &Element) -> Option<usize> {
-    heading_level(doc, element).or_else(|| {
+fn opening_level(doc: &Document, finder: &Finder, index: usize, element: &Element) -> Option<usize> {
+    finder.level(doc, index, element).or_else(|| {
         if !matches!(doc.name(element), "section" | "div" | "header") {
             return None;
         }
         let (child, first) = doc.children(index).next()?;
-        opening_level(doc, child, first)
+        opening_level(doc, finder, child, first)
     })
 }
 

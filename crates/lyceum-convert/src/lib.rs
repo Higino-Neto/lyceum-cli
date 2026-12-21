@@ -117,7 +117,10 @@ pub fn convert_from(
     }
     book.fit_pictures(options.profile, options.grey);
     if to != Format::Pdf {
-        book.restructure(book::LARGEST_CHAPTER, book::Contents::Own);
+        book.restructure_by(book::LARGEST_CHAPTER, book::Contents::Own, &options.titles);
+    } else if options.titles != book::Titles::default() {
+        // Paper is not cut in files, but its outline follows the titles chosen.
+        book.restructure_by(usize::MAX, book::Contents::Own, &options.titles);
     }
     let mut conversion = write(&book, to, options)?;
     warnings.append(&mut conversion.warnings);

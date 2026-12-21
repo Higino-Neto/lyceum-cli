@@ -4,6 +4,49 @@ mod parse;
 mod selector;
 
 pub(crate) use cascade::{Face, Sheets, Styled};
+
+/// A list of selectors, as a reader writes them, to find elements in a
+/// chapter.
+#[derive(Debug)]
+pub(crate) struct Matcher {
+    selectors: Vec<selector::Selector>,
+    pub text: String,
+}
+
+impl PartialEq for Matcher {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Clone for Matcher {
+    fn clone(&self) -> Self {
+        Matcher::parse(&self.text).expect("parsed once")
+    }
+}
+
+/// Where each element stands, for [`Matcher::matches`].
+pub(crate) struct Places(Vec<selector::Place>);
+
+impl Matcher {
+    pub fn parse(text: &str) -> Option<Matcher> {
+        let selectors: Vec<selector::Selector> = text
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(selector::Selector::parse)
+            .collect::<Option<_>>()?;
+        (!selectors.is_empty()).then(|| Matcher { selectors, text: text.to_owned() })
+    }
+
+    pub fn places(doc: &crate::book::Document) -> Places {
+        Places(selector::places(doc))
+    }
+
+    pub fn matches(&self, doc: &crate::book::Document, places: &Places, index: usize) -> bool {
+        self.selectors.iter().any(|s| s.matches(doc, &places.0, index))
+    }
+}
 use std::sync::Arc;
 
 /// Sizes in points. Percentages wait for the box around.

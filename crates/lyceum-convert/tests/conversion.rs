@@ -120,6 +120,19 @@ fn text_and_web_outputs_read_back() {
 }
 
 #[test]
+fn contents_follow_the_titles_chosen() {
+    let body = "<p class='c'>Um</p><p>Texto um.</p><p class='c'>Dois</p><p>Texto dois.</p>";
+    let mut options = Options::default();
+    options.set("toc-1", "p.c").unwrap();
+    options.set("break-before", "p.c").unwrap();
+    let out = convert(&rough(body), Format::Epub, &options).unwrap();
+    let (book, _) = read(&out.data).unwrap();
+    let titles: Vec<&str> = book.toc.iter().map(|e| e.title.as_str()).collect();
+    assert_eq!(titles, ["Um", "Dois"]);
+    assert_ne!(book.toc[0].href.split('#').next(), book.toc[1].href.split('#').next());
+}
+
+#[test]
 fn draws_a_cover_when_there_is_none() {
     let bare = rough("<h1>Um</h1><p>Texto.</p>");
     let (book, _) = read(&convert(&bare, Format::Epub, &Options::default()).unwrap().data).unwrap();

@@ -43,6 +43,9 @@ pub struct Options {
     pub punctuation: crate::book::Punctuation,
     /// Size, spacing and style of the text, over the book's own.
     pub appearance: crate::book::Appearance,
+    /// Elements that are titles of the contents, and before which a chapter
+    /// starts.
+    pub titles: crate::book::Titles,
 }
 
 /// A device, as far as a book needs to know it.
@@ -169,6 +172,14 @@ pub const CHOICES: &[Choice] = &[
     ),
     choice("extra-css", "CSS", "Rules added after the book's own"),
     choice(
+        "toc-1",
+        "SELECTORS",
+        "Elements that are titles of the first level of the contents, like h1,p.chapter",
+    ),
+    choice("toc-2", "SELECTORS", "Elements that are titles of the second level"),
+    choice("toc-3", "SELECTORS", "Elements that are titles of the third level"),
+    choice("break-before", "SELECTORS", "Elements before which a new chapter starts"),
+    choice(
         "punctuation",
         "typographic|plain",
         "Quotes, dashes and ellipses: curly and in the manner of the book's language, or as \
@@ -263,6 +274,17 @@ impl Options {
                     .collect();
             }
             "extra-css" => self.appearance.extra = value.to_owned(),
+            "toc-1" | "toc-2" | "toc-3" => {
+                let level = usize::from(name.as_bytes()[4] - b'0');
+                if self.titles.set_level(level, value).is_none() {
+                    return bad("CSS selectors");
+                }
+            }
+            "break-before" => {
+                if self.titles.set_breaks(value).is_none() {
+                    return bad("CSS selectors");
+                }
+            }
             "punctuation" => match value.trim().to_ascii_lowercase().as_str() {
                 "typographic" | "smart" => self.punctuation = crate::book::Punctuation::Typographic,
                 "plain" | "straight" => self.punctuation = crate::book::Punctuation::Plain,
@@ -390,6 +412,7 @@ mod tests {
                 "PERCENT" => "120",
                 "RATIO" => "1.5",
                 "CSS" => "p{}",
+                "SELECTORS" => "h1, p.chapter",
                 _ => "x",
             };
             let mut options = Options::default();
