@@ -104,6 +104,12 @@ pub fn convert_from(
     if let Some(cover) = &options.cover {
         book.set_cover(cover, &mut warnings);
     }
+    let e_book = matches!(to, Format::Epub | Format::Kepub | Format::Azw3);
+    if e_book && book.cover.is_none() && !options.no_drawn_cover && !book.metadata.fixed_layout {
+        if let Some(drawn) = images::draw_cover(&book.metadata) {
+            book.set_cover(&drawn, &mut warnings);
+        }
+    }
     book.fit_pictures(options.profile, options.grey);
     if to != Format::Pdf {
         book.restructure(book::LARGEST_CHAPTER, book::Contents::Own);

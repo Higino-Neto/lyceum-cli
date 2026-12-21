@@ -33,6 +33,9 @@ pub struct Options {
     /// Pictures in shades of grey, smaller for grey screens. The cover keeps
     /// its colours.
     pub grey: bool,
+    /// A book without a cover stays without one; by default an e-book gets
+    /// a cover drawn with its title and author.
+    pub no_drawn_cover: bool,
 }
 
 /// A device, as far as a book needs to know it.
@@ -148,6 +151,12 @@ pub const CHOICES: &[Choice] = &[
     ),
     choice("grey", "yes|no", "Pictures in shades of grey, which are smaller; the cover keeps its colours"),
     only(
+        "draw-cover",
+        "yes|no",
+        "A book without a cover gets one drawn with its title and author (default: yes)",
+        &[Format::Epub, Format::Kepub, Format::Azw3],
+    ),
+    only(
         "page",
         "SIZE",
         "Page: a4, a5, a6, b5, letter, legal, or WIDTHxHEIGHT with mm, cm, in or pt, \
@@ -195,6 +204,10 @@ impl Options {
             "profile" => match Profile::from_name(value) {
                 Some(profile) => self.profile = profile,
                 None => return bad("a known device"),
+            },
+            "draw-cover" => match yes_or_no(value) {
+                Some(draw) => self.no_drawn_cover = !draw,
+                None => return bad("yes or no"),
             },
             "grey" => match yes_or_no(value) {
                 Some(grey) => self.grey = grey,

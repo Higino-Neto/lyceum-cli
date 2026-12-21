@@ -120,6 +120,18 @@ fn text_and_web_outputs_read_back() {
 }
 
 #[test]
+fn draws_a_cover_when_there_is_none() {
+    let bare = rough("<h1>Um</h1><p>Texto.</p>");
+    let (book, _) = read(&convert(&bare, Format::Epub, &Options::default()).unwrap().data).unwrap();
+    let cover = book.cover.as_deref().expect("a drawn cover");
+    assert!(book.resources.iter().any(|r| r.path == cover && r.media_type == "image/jpeg"));
+    let mut plain = Options::default();
+    plain.set("draw-cover", "no").unwrap();
+    let (book, _) = read(&convert(&bare, Format::Epub, &plain).unwrap().data).unwrap();
+    assert!(book.cover.is_none());
+}
+
+#[test]
 fn says_where_the_text_starts() {
     let data = convert(&sample(), Format::Epub, &Options::default()).unwrap().data;
     let (book, _) = read(&data).unwrap();

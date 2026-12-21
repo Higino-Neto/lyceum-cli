@@ -204,6 +204,110 @@ pub(crate) fn dimensions(data: &[u8], media_type: &str) -> Option<(f32, f32)> {
     Some(if turned { (height, width) } else { (width, height) })
 }
 
+/// A cover for a book that has none: title, author and series in the
+/// library's own serif, on one of a few sober colours chosen by the title.
+pub(crate) fn draw_cover(metadata: &crate::book::Metadata) -> Option<Vec<u8>> {
+    const PALETTES: [(&str, &str, &str); 5] = [
+        ("#1f2a44", "#f4ecd8", "#c9a227"),
+        ("#5a1f2b", "#f6efe2", "#d8b26e"),
+        ("#23402f", "#f2eddc", "#c8b273"),
+        ("#2b2b2e", "#f1ece2", "#b9965b"),
+        ("#3b2f4a", "#f3ede0", "#cdb06a"),
+    ];
+    let (width, height) = (1200.0f32, 1800.0f32);
+    let title = if metadata.title.trim().is_empty() { "Untitled" } else { metadata.title.trim() };
+    let authors: Vec<&str> = metadata.authors().map(|a| a.name.as_str()).collect();
+    let hash = title.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    let (background, ink, accent) = PALETTES[hash as usize % PALETTES.len()];
+    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+
+    // The largest size at which the title takes at most four lines.
+    let wrap = |text: &str, size: f32| -> Vec<String> {
+        let room = ((width - 260.0) / (size * 0.52)) as usize;
+        let mut lines: Vec<String> = Vec::new();
+        for word in text.split_whitespace() {
+            match lines.last_mut() {
+                Some(line) if line.chars().count() + 1 + word.chars().count() <= room => {
+                    line.push(' ');
+                    line.push_str(word);
+                }
+                _ => lines.push(word.to_owned()),
+            }
+        }
+        lines
+    };
+    let (size, lines) = [124.0, 104.0, 88.0, 74.0, 62.0, 52.0]
+        .iter()
+        .map(|&size| (size, wrap(title, size)))
+        .find(|(size, lines)| {
+            let room = ((width - 260.0) / (size * 0.52)) as usize;
+            lines.len() <= 4 && lines.iter().all(|l| l.chars().count() <= room)
+        })
+        .unwrap_or_else(|| (52.0, wrap(title, 52.0).into_iter().take(6).collect()));
+    let leading = size * 1.18;
+    let block = leading * lines.len() as f32;
+    let top = height * 0.42 - block / 2.0 + size * 0.8;
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\
+         <rect width=\"{width}\" height=\"{height}\" fill=\"{background}\"/>\
+         <rect x=\"60\" y=\"60\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"3\"/>\
+         <g font-family=\"Libertinus Serif\" text-anchor=\"middle\" fill=\"{ink}\">",
+        width - 120.0,
+        height - 120.0
+    );
+    if let Some(series) = &metadata.series {
+        let mut name = series.name.clone();
+        if let Some(position) = &series.position {
+            name = format!("{name} · {position}");
+        }
+        svg.push_str(&format!(
+            "<text x=\"{}\" y=\"230\" font-size=\"40\" letter-spacing=\"4\" fill=\"{accent}\">{}</text>",
+            width / 2.0,
+            escape(&name.to_uppercase())
+        ));
+    }
+    for (i, line) in lines.iter().enumerate() {
+        svg.push_str(&format!(
+            "<text x=\"{}\" y=\"{}\" font-size=\"{size}\" font-weight=\"bold\">{}</text>",
+            width / 2.0,
+            top + leading * i as f32,
+            escape(line)
+        ));
+    }
+    let rule = top + block - size * 0.4 + 40.0;
+    svg.push_str(&format!(
+        "<line x1=\"{}\" x2=\"{}\" y1=\"{rule}\" y2=\"{rule}\" stroke=\"{accent}\" stroke-width=\"4\"/>",
+        width / 2.0 - 120.0,
+        width / 2.0 + 120.0
+    ));
+    let byline = authors.join(" · ");
+    if !byline.is_empty() {
+        let author_size = if byline.chars().count() > 34 { 42.0 } else { 56.0 };
+        svg.push_str(&format!(
+            "<text x=\"{}\" y=\"{}\" font-size=\"{author_size}\" font-style=\"italic\">{}</text>",
+            width / 2.0,
+            rule + 110.0,
+            escape(&byline)
+        ));
+    }
+    svg.push_str("</g></svg>");
+
+    let mut fonts = usvg::fontdb::Database::new();
+    for data in crate::layout::fonts::bundled_serif() {
+        fonts.load_font_data(data.to_vec());
+    }
+    let options = usvg::Options { fontdb: Arc::new(fonts), ..usvg::Options::default() };
+    let tree = usvg::Tree::from_str(&svg, &options).ok()?;
+    let mut map = tiny_skia::Pixmap::new(width as u32, height as u32)?;
+    resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
+    let pixels = map.pixels().iter().flat_map(|p| {
+        let p = p.demultiply();
+        [p.red(), p.green(), p.blue()]
+    });
+    let picture = image::RgbImage::from_raw(map.width(), map.height(), pixels.collect())?;
+    jpeg(&DynamicImage::ImageRgb8(picture), 90).ok()
+}
+
 /// Whether the file says its picture must be turned before it is shown.
 pub(crate) fn is_turned(data: &[u8]) -> bool {
     let Ok(format) = image::guess_format(data) else { return false };

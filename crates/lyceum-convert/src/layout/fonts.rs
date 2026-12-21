@@ -39,6 +39,11 @@ macro_rules! bundled {
     };
 }
 
+/// The serif fonts that come with the library: regular, italic, bold.
+pub(crate) fn bundled_serif() -> [&'static [u8]; 3] {
+    [BUNDLED[0].0, BUNDLED[1].0, BUNDLED[2].0]
+}
+
 const BUNDLED: &[(&[u8], Kind, bool, bool)] = bundled! {
     "LibertinusSerif-Regular.otf" Serif false false,
     "LibertinusSerif-Italic.otf" Serif false true,
