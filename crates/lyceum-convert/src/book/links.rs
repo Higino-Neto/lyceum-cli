@@ -243,6 +243,7 @@ impl Book {
         let mut broken = plans.iter().map(|p| p.broken_links).sum::<usize>();
         let place = |href: &str| index.place("", href);
         let toc = link_toc(std::mem::take(&mut self.toc), &place, &mut reached, &mut broken);
+        self.start = self.start.take().and_then(|start| place(&start)).map(|(_, href)| href);
         self.pages.retain_mut(|page| match place(&page.href) {
             Some((_, href)) => {
                 page.href = href;

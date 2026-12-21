@@ -15,6 +15,8 @@ pub(super) struct Package {
     pub spine: Vec<SpineItem>,
     /// Path of the cover picture, or of a page that shows it.
     pub cover: Option<String>,
+    /// Where the text starts, from the EPUB 2 guide.
+    pub start: Option<String>,
 }
 
 pub(super) struct Item {
@@ -108,8 +110,17 @@ pub(super) fn parse(xml: &str, package_path: &str) -> Result<Package, Error> {
         Some(path::resolve(package_path, doc.attribute(e, "href")?).0)
     };
     let cover = declared.or_else(named).or_else(guided);
+    let start = section("guide").and_then(|guide| {
+        let (_, e) = doc.children(guide).find(|(_, e)| {
+            matches!(
+                doc.attribute(e, "type").map(str::to_ascii_lowercase).as_deref(),
+                Some("text" | "start" | "bodymatter")
+            )
+        })?;
+        Some(super::reference(package_path, doc.attribute(e, "href")?))
+    });
     drop(by_id);
-    Ok(Package { metadata, raw_identifiers, items, spine, cover })
+    Ok(Package { metadata, raw_identifiers, items, spine, cover, start })
 }
 
 /// The `<metadata>` element.

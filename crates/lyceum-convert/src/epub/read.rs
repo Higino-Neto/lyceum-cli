@@ -16,7 +16,7 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
     let obfuscated = fonts::obfuscated(&archive)?;
     let package_path = package_path(&archive)?;
     let opf = archive.read(&package_path).ok_or(Error::Damaged("the package document is missing"))?;
-    let Package { metadata, raw_identifiers, items, spine, cover } =
+    let Package { metadata, raw_identifiers, items, spine, cover, start } =
         package::parse(&encoding::decode(&opf.data), &package_path)?;
     let mut source = Source { archive, items, warnings };
 
@@ -50,8 +50,15 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
             resource.media_type = media::resolve(&resource.media_type, &resource.path, &resource.data);
         }
     }
-    let mut book =
-        Book { metadata, chapters, resources, toc: navigation.toc, pages: navigation.pages, cover: None };
+    let mut book = Book {
+        metadata,
+        chapters,
+        resources,
+        toc: navigation.toc,
+        pages: navigation.pages,
+        cover: None,
+        start: navigation.start.or(start),
+    };
     if book.pages.is_empty() {
         book.pages = book.chapters.iter().flat_map(page_breaks).collect();
     }
@@ -135,6 +142,9 @@ impl Source<'_> {
             }
             if navigation.pages.is_empty() {
                 navigation.pages = found.pages;
+            }
+            if navigation.start.is_none() {
+                navigation.start = found.start;
             }
         }
         navigation

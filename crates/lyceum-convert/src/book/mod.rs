@@ -18,6 +18,7 @@ mod language;
 mod links;
 pub(crate) mod metadata;
 mod split;
+mod start;
 
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
@@ -36,6 +37,9 @@ pub struct Book {
     pub pages: Vec<PageMark>,
     /// Path of the cover picture.
     pub cover: Option<String>,
+    /// Where the text itself starts, past cover, title page and contents,
+    /// as `/path#id`, when the book says.
+    pub start: Option<String>,
 }
 
 /// One content file.

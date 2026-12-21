@@ -117,6 +117,9 @@ impl Book {
         for page in &mut self.pages {
             page.href = mover.place(&page.href);
         }
+        if let Some(start) = &mut self.start {
+            *start = mover.place(start);
+        }
         if wanted_titles {
             self.contents_from_titles();
         }

@@ -8,6 +8,8 @@ use crate::util::text::{collapse, plain};
 pub(super) struct Navigation {
     pub toc: Vec<TocEntry>,
     pub pages: Vec<PageMark>,
+    /// Where the text starts, from the landmarks.
+    pub start: Option<String>,
 }
 
 impl Navigation {
@@ -34,6 +36,12 @@ impl Navigation {
             .filter(|(_, e)| doc.name(e) == "a")
         {
             reader.page(collapse(&doc.text_content(i)), doc.attribute(e, "href").unwrap_or(""));
+        }
+        let start = find("landmarks").into_iter().flat_map(|nav| doc.descendants(nav)).find(|(_, e)| {
+            doc.name(e) == "a" && kind(e).split_whitespace().any(|k| k == "bodymatter" || k == "text")
+        });
+        if let Some(href) = start.and_then(|(_, e)| doc.attribute(e, "href")).filter(|h| !h.is_empty()) {
+            reader.navigation.start = Some(reference(path, href));
         }
         reader.navigation
     }

@@ -120,6 +120,14 @@ fn text_and_web_outputs_read_back() {
 }
 
 #[test]
+fn says_where_the_text_starts() {
+    let data = convert(&sample(), Format::Epub, &Options::default()).unwrap().data;
+    let (book, _) = read(&data).unwrap();
+    let start = book.start.expect("a start");
+    assert!(start.starts_with("/OPS/text/um.xhtml"), "{start}");
+}
+
+#[test]
 fn word_keeps_notes_as_footnotes() {
     let data = convert(&sample(), Format::Docx, &Options::default()).unwrap().data;
     let (book, _) = lyceum_convert::read_as(&data, Some(Format::Docx)).unwrap();

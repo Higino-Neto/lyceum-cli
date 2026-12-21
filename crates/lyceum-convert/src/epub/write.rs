@@ -40,6 +40,7 @@ pub(crate) fn write(book: &Book, timestamp: u64, flavour: Flavour) -> Result<Vec
     };
     let (package, nav, ncx) = (free("package", "opf"), free("nav", "xhtml"), free("toc", "ncx"));
     let identifier = main_identifier(&book.metadata);
+    let marks = landmarks(book);
 
     let chapters = book.chapters.par_iter().map(|c| Packed::deflated(&c.path, chapter(c, book, flavour)));
     let resources = book.resources.par_iter().map(|r| {
@@ -57,8 +58,8 @@ pub(crate) fn write(book: &Book, timestamp: u64, flavour: Flavour) -> Result<Vec
         // The format wants this one first and uncompressed.
         Packed::stored("mimetype", b"application/epub+zip".to_vec()),
         Packed::deflated("META-INF/container.xml", container(&package)),
-        Packed::deflated(&package, package_document(book, &nav, &ncx, &identifier, timestamp)),
-        Packed::deflated(&nav, navigation(book)),
+        Packed::deflated(&package, package_document(book, &nav, &ncx, &identifier, timestamp, &marks)),
+        Packed::deflated(&nav, navigation(book, &marks)),
         Packed::deflated(&ncx, ncx_document(book, &identifier)),
     ];
     files.par_extend(chapters.chain(resources));
@@ -250,7 +251,71 @@ pub(crate) fn metadata_opf(book: &Book, timestamp: u64) -> String {
     String::from_utf8(out.bytes).unwrap_or_default()
 }
 
-fn package_document(book: &Book, nav: &str, ncx: &str, identifier: &str, timestamp: u64) -> Vec<u8> {
+/// Pages a reader can jump to: kind, title and target, the contents being
+/// the navigation document's own.
+struct Landmark {
+    kind: &'static str,
+    title: &'static str,
+    href: Option<String>,
+}
+
+fn words(language: &str) -> [&'static str; 3] {
+    match language.split('-').next().unwrap_or("") {
+        "pt" => ["Capa", "Sumário", "Início do texto"],
+        "es" => ["Cubierta", "Índice", "Comienzo del texto"],
+        "fr" => ["Couverture", "Table des matières", "Début du texte"],
+        "de" => ["Umschlag", "Inhalt", "Textbeginn"],
+        _ => ["Cover", "Contents", "Start of text"],
+    }
+}
+
+fn landmarks(book: &Book) -> Vec<Landmark> {
+    let [cover, contents, start] = words(book.metadata.language());
+    let mut marks = Vec::new();
+    let first = book.chapters.iter().find(|c| !c.auxiliary);
+    // A page with no text that shows the book's cover picture.
+    let cover_page = first.filter(|c| {
+        let doc = &c.document;
+        let shows = |e: &crate::book::Element| {
+            let source = doc
+                .attribute(e, "src")
+                .or_else(|| doc.attribute(e, "xlink:href"))
+                .or_else(|| doc.attribute(e, "href"));
+            match (source, &book.cover) {
+                (Some(source), Some(cover)) => {
+                    split_reference(source).is_some_and(|(target, _)| target == cover)
+                }
+                _ => false,
+            }
+        };
+        doc.text_content(doc.body()).trim().is_empty()
+            && doc.descendants(doc.body()).any(|(_, e)| matches!(doc.name(e), "img" | "image") && shows(e))
+    });
+    if let Some(page) = cover_page {
+        marks.push(Landmark { kind: "cover", title: cover, href: Some(format!("/{}", page.path)) });
+    }
+    marks.push(Landmark { kind: "toc", title: contents, href: None });
+    let text = book.reading_start().or_else(|| {
+        book.chapters
+            .iter()
+            .filter(|c| !c.auxiliary)
+            .nth(usize::from(cover_page.is_some()))
+            .map(|c| format!("/{}", c.path))
+    });
+    if let Some(href) = text {
+        marks.push(Landmark { kind: "bodymatter", title: start, href: Some(href) });
+    }
+    marks
+}
+
+fn package_document(
+    book: &Book,
+    nav: &str,
+    ncx: &str,
+    identifier: &str,
+    timestamp: u64,
+    marks: &[Landmark],
+) -> Vec<u8> {
     let mut out = Output::default();
     out.raw(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
@@ -313,7 +378,17 @@ fn package_document(book: &Book, nav: &str, ncx: &str, identifier: &str, timesta
             &[("idref", &chapter_id(i)), ("linear", linear), ("properties", &chapter.layout.join(" "))],
         );
     }
-    out.raw("</spine>\n</package>\n");
+    out.raw("</spine>\n<guide>\n");
+    // The same places, for EPUB 2 readers.
+    for mark in marks {
+        let kind = match mark.kind {
+            "bodymatter" => "text",
+            other => other,
+        };
+        let target = mark.href.as_deref().map_or_else(|| path::encode(nav), |h| href("", h));
+        empty(&mut out, "reference", &[("type", kind), ("title", mark.title), ("href", &target)]);
+    }
+    out.raw("</guide>\n</package>\n");
     out.bytes
 }
 
@@ -442,7 +517,7 @@ fn nest(
     }
 }
 
-fn navigation(book: &Book) -> Vec<u8> {
+fn navigation(book: &Book, marks: &[Landmark]) -> Vec<u8> {
     let mut out = Output::default();
     let language = book.metadata.language();
     let languages = [("lang", language), ("xml:lang", language)];
@@ -467,6 +542,15 @@ fn navigation(book: &Book) -> Vec<u8> {
         }
         out.raw("</ol>\n</nav>\n");
     }
+    out.raw("<nav epub:type=\"landmarks\" hidden=\"hidden\">\n<ol>\n");
+    // The contents are this document: a reader is already here.
+    for mark in marks.iter().filter(|m| m.href.is_some()) {
+        let target = mark.href.as_deref().map(|h| href("", h)).unwrap_or_default();
+        out.raw("<li>");
+        line(&mut out, "a", &[("epub:type", mark.kind), ("href", &target)], mark.title);
+        out.raw("</li>\n");
+    }
+    out.raw("</ol>\n</nav>\n");
     out.raw("</body>\n</html>\n");
     out.bytes
 }
