@@ -97,8 +97,14 @@ impl<'b> Writer<'b> {
     }
 
     fn flush(&mut self) {
-        for tag in self.inline.clone().iter().rev() {
+        for tag in self.inline.iter().rev().filter(|t| !t.is_empty()) {
             self.paragraph.extend_from_slice(format!("</{tag}>").as_bytes());
+        }
+        // A link cut by a paragraph break does not lead anywhere in the next one.
+        for tag in &mut self.inline {
+            if *tag == "a" {
+                *tag = "";
+            }
         }
         let text = std::mem::take(&mut self.paragraph);
         let has_text = text.iter().any(|b| !b.is_ascii_whitespace()) && !text.starts_with(b"<image");
@@ -132,7 +138,7 @@ impl<'b> Writer<'b> {
                 }
             }
         }
-        for tag in self.inline.clone() {
+        for tag in self.inline.clone().into_iter().filter(|t| !t.is_empty()) {
             self.paragraph.extend_from_slice(format!("<{tag}>").as_bytes());
         }
     }

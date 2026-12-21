@@ -45,7 +45,10 @@ fn is_block(name: &str) -> bool {
 /// Elements whose text must not be cut into spans.
 fn is_closed(element: &Element, name: &str) -> bool {
     element.namespace != Namespace::Html
-        || matches!(name, "script" | "style" | "title" | "rt" | "rp" | "textarea" | "select" | "option")
+        || matches!(
+            name,
+            "script" | "style" | "title" | "rt" | "rp" | "textarea" | "select" | "option" | "time"
+        )
 }
 
 /// Writes the body with its spans and the two divs.

@@ -50,6 +50,10 @@ pub(crate) fn write(book: &Book, timestamp: u64, flavour: Flavour) -> Result<Vec
         ) || ["audio/", "video/"].iter().any(|kind| r.media_type.starts_with(kind));
         if packed {
             Packed::stored(&r.path, r.data.clone())
+        } else if r.is_stylesheet() {
+            let data = without_direction(&String::from_utf8_lossy(&r.data))
+                .map_or(r.data.clone(), String::into_bytes);
+            Packed::deflated(&r.path, data)
         } else {
             Packed::deflated(&r.path, r.data.clone())
         }
@@ -441,6 +445,28 @@ fn open_document(out: &mut Output, attributes: &[(&str, &str)], title: &str) {
     line(out, "title", &[], if title.is_empty() { "—" } else { title });
 }
 
+fn is_right_to_left(book: &Book) -> bool {
+    let language = book.metadata.language().split('-').next().unwrap_or("").to_ascii_lowercase();
+    book.metadata.direction == Some(Direction::RightToLeft)
+        || matches!(language.as_str(), "ar" | "he" | "fa" | "ur" | "yi" | "ps" | "sd" | "ug" | "dv" | "ckb")
+}
+
+/// Drops `direction` and `unicode-bidi`, which EPUB stylesheets may not hold.
+struct NoDirection;
+
+impl crate::css::Editor for NoDirection {
+    fn declarations(&mut self, _: &str, list: &mut Vec<crate::css::Declaration>) {
+        list.retain(|d| d.name != "direction" && d.name != "unicode-bidi");
+    }
+}
+
+/// The stylesheet without them; `None` when it has none.
+fn without_direction(css: &str) -> Option<String> {
+    let lower = css.to_ascii_lowercase();
+    (lower.contains("direction") || lower.contains("unicode-bidi"))
+        .then(|| crate::css::edit(css, &mut NoDirection))
+}
+
 /// Attributes of `<html>`, with the language of the book when it has none.
 fn root_attributes<'a>(doc: &'a Document, root: &'a Element, language: &'a str) -> Vec<(&'a str, &'a str)> {
     let mut attributes: Vec<(&str, &str)> = doc.attributes(root).collect();
@@ -458,7 +484,12 @@ fn chapter(chapter: &Chapter, book: &Book, flavour: Flavour) -> Vec<u8> {
     let doc = &chapter.document;
     let mut out = Output { bytes: Vec::with_capacity(doc.source.len() + 512) };
     let Some(root) = doc.element(0) else { return out.bytes };
-    open_document(&mut out, &root_attributes(doc, root, book.metadata.language()), &chapter.title);
+    let mut attributes = root_attributes(doc, root, book.metadata.language());
+    // The direction goes in the markup: EPUB stylesheets may not set it.
+    if is_right_to_left(book) && !attributes.iter().any(|a| a.0 == "dir") {
+        attributes.push(("dir", "rtl"));
+    }
+    open_document(&mut out, &attributes, &chapter.title);
     if let Some(viewport) = &chapter.viewport {
         empty(&mut out, "meta", &[("name", "viewport"), ("content", viewport)]);
     }
@@ -468,7 +499,9 @@ fn chapter(chapter: &Chapter, book: &Book, flavour: Flavour) -> Vec<u8> {
                 let href = path::relative(&chapter.path, file);
                 empty(&mut out, "link", &[("rel", "stylesheet"), ("type", "text/css"), ("href", &href)]);
             }
-            Style::Embedded(css) => line(&mut out, "style", &[], css),
+            Style::Embedded(css) => {
+                line(&mut out, "style", &[], &without_direction(css).unwrap_or_else(|| css.clone()))
+            }
         }
     }
     if flavour == Flavour::Kobo {
