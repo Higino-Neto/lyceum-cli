@@ -294,7 +294,7 @@ fn parse(mut pages: Vec<Page>, scans: &[bool], pictured: &[bool]) -> Parsed {
     let heights: Vec<f32> = pages.iter().map(|p| p.height).collect();
     let printed = furniture::remove(&mut lines, &heights);
     let mut words = html::Words::default();
-    lines.iter().flatten().for_each(|l| words.add(l));
+    lines.iter().flatten().for_each(|l| words.add(&l.text()));
 
     let blocks: Vec<Vec<Block>> = lines
         .into_par_iter()

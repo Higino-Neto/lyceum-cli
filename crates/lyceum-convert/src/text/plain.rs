@@ -6,6 +6,7 @@
 //! habit is learned from the whole file before any line is judged.
 use super::aozora;
 use crate::book::build::escape;
+use crate::util::words::Words;
 
 /// Facts that some text files state in their first lines, like `Title: …`.
 pub(super) fn header_facts(text: &str) -> Vec<(&'static str, String)> {
@@ -126,7 +127,14 @@ fn units<'a>(lines: &[&'a str], shape: &Shape) -> Vec<Unit<'a>> {
         let lines = std::mem::take(block);
         match shape.habit {
             Habit::Blocks => {
+                // A word cut at a line end only happens in prose.
+                let cut = lines.windows(2).any(|w| {
+                    let end = w[0].trim_end();
+                    end.strip_suffix('-').is_some_and(|s| s.ends_with(char::is_alphabetic))
+                        && w[1].trim_start().starts_with(char::is_lowercase)
+                });
                 let prose = lines.len() == 1
+                    || cut
                     || shape.width > 0
                         && lines[..lines.len() - 1].iter().all(|l| chars(l.trim()) * 100 >= shape.width * 55);
                 if prose {
@@ -361,8 +369,9 @@ fn is_subtitle(text: &str) -> bool {
         && heading(text).is_none()
 }
 
-/// Lines of one paragraph joined, with a word broken at a line end mended.
-fn join(lines: &[&str]) -> String {
+/// Lines of one paragraph joined. A word cut at a line end is mended: its
+/// hyphen goes unless the book writes the word with one.
+fn join(lines: &[&str], words: &Words) -> String {
     let mut out = String::new();
     for line in lines {
         let line = line.trim();
@@ -370,9 +379,14 @@ fn join(lines: &[&str]) -> String {
             continue;
         }
         if !out.is_empty() {
-            let hyphen = out.ends_with('-') && out[..out.len() - 1].ends_with(char::is_alphabetic);
-            if !(hyphen && line.starts_with(char::is_lowercase)) {
-                out.push(' ');
+            let stem = out.strip_suffix('-').filter(|s| s.ends_with(char::is_alphabetic));
+            match stem {
+                Some(stem) if line.starts_with(char::is_lowercase) => {
+                    if words.closes(stem, line) {
+                        out.pop();
+                    }
+                }
+                _ => out.push(' '),
             }
         }
         out.push_str(line);
@@ -427,18 +441,20 @@ pub(super) fn to_html(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').map(str::trim_end).collect();
     let shape = shape(&lines);
     let units = units(&lines, &shape);
+    let mut words = Words::default();
+    lines.iter().for_each(|line| words.add(line));
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let mut k = 0;
     while k < units.len() {
         let unit = &units[k];
-        let whole = join(&unit.lines);
+        let whole = join(&unit.lines, &words);
         let level = (unit.lines.len() <= 2).then(|| heading(unit.lines[0].trim())).flatten();
         if let Some(level) = level {
             let tag = ["h1", "h2", "h3"][level.clamp(1, 3) - 1];
             let mut subtitle = (unit.lines.len() == 2).then(|| unit.lines[1].trim().to_owned());
             if subtitle.is_none() {
                 if let Some(next) = units.get(k + 1) {
-                    let text = join(&next.lines);
+                    let text = join(&next.lines, &words);
                     if next.lines.len() <= 2 && is_subtitle(&text) {
                         subtitle = Some(text);
                         k += 1;
@@ -568,5 +584,16 @@ mod tests {
                 ("language", "en".into())
             ]
         );
+    }
+
+    #[test]
+    fn mends_words_cut_at_line_ends() {
+        let text = "It was a beautiful day in a well-known place, and the beautiful light fell on\n\
+                    the well-known roofs of the town as it had on every morning of that summer.\n\n\
+                    There was such a beauti-\nful garden behind the houses of that well-\nknown \
+                    street that people came from far away to see it in the long evenings.\n";
+        let html = to_html(text);
+        assert!(html.contains("beautiful garden"), "{html}");
+        assert!(html.contains("well-known street"), "{html}");
     }
 }
