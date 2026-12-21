@@ -18,6 +18,7 @@
 pub mod book;
 mod comic;
 mod css;
+mod docx;
 mod epub;
 mod error;
 mod fb2;
