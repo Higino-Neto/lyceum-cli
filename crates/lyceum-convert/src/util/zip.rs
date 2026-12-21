@@ -43,8 +43,9 @@ fn u32_at(data: &[u8], at: usize) -> Option<usize> {
 
 impl<'a> Archive<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self, Error> {
-        let archive =
-            Self::directory(data).ok_or(Error::Damaged("the ZIP archive is incomplete or corrupt"))?;
+        let archive = Self::directory(data)
+            .or_else(|| Self::scan(data))
+            .ok_or(Error::Damaged("the ZIP archive is incomplete or corrupt"))?;
         if archive.entries.values().map(|e| e.size as u64).sum::<u64>() > MAX_UNPACKED {
             return Err(Error::TooLarge("the archive unpacks to more than 4 GiB"));
         }
@@ -82,6 +83,49 @@ impl<'a> Archive<'a> {
             at += 46 + name + extra + comment;
         }
         Some(archive)
+    }
+
+    /// The files of an archive whose directory at the end is lost, as a cut
+    /// download leaves it: found from the header before each one.
+    fn scan(data: &'a [u8]) -> Option<Self> {
+        let mut archive = Archive { data, entries: FxHashMap::default(), folded: FxHashMap::default() };
+        let mut at = memmem::find(data, b"PK\x03\x04")?;
+        // One file from its header; `None` where the cut falls, ending the walk.
+        let mut one = |at: usize| -> Option<Option<usize>> {
+            let (name, extra) = (u16_at(data, at + 26)?, u16_at(data, at + 28)?);
+            let start = at + 30 + name + extra;
+            let flags = u16_at(data, at + 6)?;
+            let next = memmem::find(data.get(start..)?, b"PK\x03\x04").map(|n| start + n);
+            let declared = u32_at(data, at + 18)?;
+            // Sizes written after the data, or cut short: up to the next file.
+            let room = next.unwrap_or(data.len()) - start;
+            let packed = if flags & 8 != 0 || declared > room { room } else { declared };
+            let entry = Entry {
+                method: u16_at(data, at + 8)? as u16,
+                crc: u32_at(data, at + 14)? as u32,
+                packed,
+                size: u32_at(data, at + 22)?.max(packed),
+                offset: at,
+            };
+            if let Some(name_bytes) = data.get(at + 30..at + 30 + name).filter(|n| !n.ends_with(b"/")) {
+                let path = path::normalize(&String::from_utf8_lossy(name_bytes));
+                archive.folded.entry(path.to_lowercase()).or_insert_with(|| path.clone());
+                archive.entries.entry(path).or_insert(entry);
+            }
+            Some(next)
+        };
+        while let Some(Some(next)) = one(at) {
+            at = next;
+        }
+        (!archive.entries.is_empty()).then_some(archive)
+    }
+
+    /// The names in the order the files lie in the archive.
+    pub fn names_in_order(&self) -> Vec<&str> {
+        let mut names: Vec<(&str, usize)> =
+            self.entries.iter().map(|(n, e)| (n.as_str(), e.offset)).collect();
+        names.sort_by_key(|n| n.1);
+        names.into_iter().map(|n| n.0).collect()
     }
 
     /// The exact name of a file asked for with any case.
@@ -217,9 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn refuses_truncated_archives() {
+    fn keeps_what_is_left_of_a_cut_archive() {
         let bytes = sample();
-        assert!(Archive::open(&bytes[..bytes.len() - 30]).is_err());
+        let cut = Archive::open(&bytes[..bytes.len() - 30]).unwrap();
+        assert!(cut.find("mimetype").is_some());
         assert!(Archive::open(b"").is_err());
+        assert!(Archive::open(b"PK\x03\x04").is_err());
     }
 }

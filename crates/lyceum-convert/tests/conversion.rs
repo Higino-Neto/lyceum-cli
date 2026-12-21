@@ -184,6 +184,25 @@ fn hostile_nesting_neither_panics_nor_crawls() {
 }
 
 #[test]
+fn reads_what_is_left_of_an_epub_cut_short() {
+    let page =
+        |t: &str| format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>{t}</p></body></html>");
+    let (one, two) = (page("The first chapter survives."), page("So does the second."));
+    let container = br#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    let whole = zip(&[
+        ("META-INF/container.xml", container),
+        ("one.xhtml", one.as_bytes()),
+        ("two.xhtml", two.as_bytes()),
+        ("content.opf", b"<package/>"),
+    ]);
+    // A download cut in the package document, before the directory at the end.
+    let cut = &whole[..memchr::memmem::rfind(&whole, b"PK\x03\x04").unwrap() + 20];
+    let (book, _) = read(cut).unwrap();
+    let all: String = book.chapters.iter().map(|c| c.document.text_content(0)).collect();
+    assert!(all.contains("first chapter") && all.contains("second"), "{all}");
+}
+
+#[test]
 fn reads_text_handed_out_in_a_zip() {
     let text = "Chapter 1\n\nIt was a dark and stormy night, and the rain fell in torrents.\n";
     let archive = zip(&[("book/wagahai.txt", text.as_bytes()), ("readme.txt", b"x")]);
@@ -278,8 +297,9 @@ fn rough_books_convert_too() {
 fn says_what_is_wrong() {
     let read = |data: &[u8]| read(data).err().unwrap();
     assert_eq!(read(b"\x00\x01\x02\x03hello\x00"), Error::UnknownFormat);
-    assert_eq!(read(&zip(&[("a.txt", b"hello")])), Error::UnknownFormat);
-    assert!(matches!(read(&sample()[..5000]), Error::Damaged(_)));
+    assert_eq!(read(&zip(&[("a.bin", b"hello")])), Error::UnknownFormat);
+    // Cut before any page: nothing left to salvage.
+    assert!(matches!(read(&sample()[..120]), Error::Damaged(_)));
     let mut azw3 = convert(&sample(), Format::Azw3, &Options::default()).unwrap().data;
     let first = u32::from_be_bytes(azw3[78..82].try_into().unwrap()) as usize;
     azw3[first + 13] = 2;

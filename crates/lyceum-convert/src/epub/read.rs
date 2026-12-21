@@ -14,10 +14,20 @@ use rustc_hash::FxHashSet;
 pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let archive = Archive::open(data)?;
     let obfuscated = fonts::obfuscated(&archive)?;
-    let package_path = package_path(&archive)?;
-    let opf = archive.read(&package_path).ok_or(Error::Damaged("the package document is missing"))?;
+    let found = package_path(&archive)?;
+    let (package_path, opf) = match archive.read(&found) {
+        Some(opf) => (found, encoding::decode(&opf.data)),
+        None => {
+            // Cut short before its package document: the files that are left, in order.
+            warnings.push(Warning::MissingFile { path: found });
+            (
+                "package.opf".to_owned(),
+                rebuilt_package(&archive).ok_or(Error::Damaged("the package document is missing"))?,
+            )
+        }
+    };
     let Package { metadata, raw_identifiers, items, spine, cover, start } =
-        package::parse(&encoding::decode(&opf.data), &package_path)?;
+        package::parse(&opf, &package_path)?;
     let mut source = Source { archive, items, warnings };
 
     let navigation = source.navigation();
@@ -95,6 +105,27 @@ fn page_breaks(chapter: &Chapter) -> Vec<PageMark> {
         }
     }
     marks
+}
+
+/// A package document listing the files of the archive, pages in the order
+/// they lie in it; `None` when there are no pages.
+fn rebuilt_package(archive: &Archive) -> Option<String> {
+    let mut manifest = String::new();
+    let mut spine = String::new();
+    for (n, name) in archive.names_in_order().into_iter().enumerate() {
+        let Some(kind) = crate::util::media::by_extension(name) else { continue };
+        let href = path::encode(name).replace('&', "&amp;").replace('"', "&quot;");
+        manifest.push_str(&format!("<item id=\"f{n}\" href=\"{href}\" media-type=\"{kind}\"/>"));
+        if kind == "application/xhtml+xml" || kind == "text/html" {
+            spine.push_str(&format!("<itemref idref=\"f{n}\"/>"));
+        }
+    }
+    (!spine.is_empty()).then(|| {
+        format!(
+            "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata/>\
+             <manifest>{manifest}</manifest><spine>{spine}</spine></package>"
+        )
+    })
 }
 
 fn package_path(archive: &Archive) -> Result<String, Error> {
