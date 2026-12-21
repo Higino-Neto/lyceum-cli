@@ -110,6 +110,7 @@ pub fn convert_from(
             book.set_cover(&drawn, &mut warnings);
         }
     }
+    book.set_punctuation(options.punctuation);
     if options.jacket {
         book.add_jacket();
     }

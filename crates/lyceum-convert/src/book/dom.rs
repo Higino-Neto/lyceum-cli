@@ -263,6 +263,13 @@ impl Document {
         }
     }
 
+    /// Puts other text in a text node.
+    pub(crate) fn set_text(&mut self, index: usize, text: &str) {
+        if matches!(self.nodes.get(index), Some(Node::Text(_))) {
+            self.nodes[index] = Node::Text(Text(self.add(text)));
+        }
+    }
+
     /// Replaces an element and all it holds with text, or with nothing.
     pub(crate) fn replace(&mut self, index: usize, text: &str) {
         let Some(&element) = self.element(index) else { return };
@@ -273,7 +280,7 @@ impl Document {
     }
 }
 
-fn is_block(name: &str) -> bool {
+pub(crate) fn is_block(name: &str) -> bool {
     matches!(
         name,
         "address"

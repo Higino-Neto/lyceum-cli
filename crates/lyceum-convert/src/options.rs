@@ -39,6 +39,8 @@ pub struct Options {
     /// A page after the cover with the book's title, authors, series and
     /// description.
     pub jacket: bool,
+    /// Quotes, dashes and ellipses as typeset, or as typed.
+    pub punctuation: crate::book::Punctuation,
 }
 
 /// A device, as far as a book needs to know it.
@@ -154,6 +156,12 @@ pub const CHOICES: &[Choice] = &[
     ),
     choice("grey", "yes|no", "Pictures in shades of grey, which are smaller; the cover keeps its colours"),
     choice(
+        "punctuation",
+        "typographic|plain",
+        "Quotes, dashes and ellipses: curly and in the manner of the book's language, or as \
+         typed on a keyboard (default: as the book has them)",
+    ),
+    choice(
         "jacket",
         "yes|no",
         "A page after the cover with title, authors, series and description (default: no)",
@@ -212,6 +220,12 @@ impl Options {
             "profile" => match Profile::from_name(value) {
                 Some(profile) => self.profile = profile,
                 None => return bad("a known device"),
+            },
+            "punctuation" => match value.trim().to_ascii_lowercase().as_str() {
+                "typographic" | "smart" => self.punctuation = crate::book::Punctuation::Typographic,
+                "plain" | "straight" => self.punctuation = crate::book::Punctuation::Plain,
+                "kept" | "keep" | "" => self.punctuation = crate::book::Punctuation::Kept,
+                _ => return bad("typographic or plain"),
             },
             "jacket" => match yes_or_no(value) {
                 Some(jacket) => self.jacket = jacket,
@@ -328,6 +342,7 @@ mod tests {
                 "SIZE" => "a5",
                 "DEVICE" => "kobo",
                 "yes|no" => "yes",
+                "typographic|plain" => "plain",
                 _ => "x",
             };
             let mut options = Options::default();

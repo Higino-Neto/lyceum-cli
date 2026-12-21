@@ -20,11 +20,13 @@ mod links;
 pub(crate) mod metadata;
 mod split;
 mod start;
+mod typography;
 
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
 pub use metadata::{Contributor, Direction, Identifier, Metadata, Series};
 pub(crate) use split::{Contents, LARGEST_CHAPTER};
+pub use typography::Punctuation;
 
 /// A whole book in memory.
 #[derive(Default)]
