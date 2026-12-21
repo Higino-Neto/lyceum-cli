@@ -17,3 +17,10 @@ unsafe_code = "forbid"
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# WebAssembly is built less often and shipped: the whole program linked at once
+# makes it about an eighth smaller.
+[profile.wasm]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
