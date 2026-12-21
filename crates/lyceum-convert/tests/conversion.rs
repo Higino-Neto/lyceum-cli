@@ -148,6 +148,29 @@ fn kindle_books_show_formulas_as_pictures() {
 }
 
 #[test]
+fn polish_takes_out_files_nothing_uses() {
+    let opf = "<package><metadata/><manifest><item id='a' href='a.html' media-type='text/html'/>\
+               <item id='s' href='s.css' media-type='text/css'/><item id='u' href='unused.css' media-type='text/css'/>\
+               </manifest><spine><itemref idref='a'/></spine></package>";
+    let book = zip(&[
+        ("META-INF/container.xml", CONTAINER.as_bytes()),
+        ("OPS/book.opf", opf.as_bytes()),
+        (
+            "OPS/a.html",
+            b"<html><head><link rel='stylesheet' href='s.css'/></head><body><p>Hi</p></body></html>",
+        ),
+        ("OPS/s.css", b"p { color: red }"),
+        ("OPS/unused.css", b"p { color: blue }"),
+    ]);
+    let options = Options { polish: true, no_drawn_cover: true, ..Options::default() };
+    let out = convert(&book, Format::Epub, &options).unwrap();
+    let (book, _) = read(&out.data).unwrap();
+    let paths: Vec<&str> = book.resources.iter().map(|r| r.path.as_str()).collect();
+    assert!(paths.iter().any(|p| p.ends_with("s.css")), "{paths:?}");
+    assert!(!paths.iter().any(|p| p.ends_with("unused.css")), "{paths:?}");
+}
+
+#[test]
 fn draws_a_cover_when_there_is_none() {
     let bare = rough("<h1>Um</h1><p>Texto.</p>");
     let (book, _) = read(&convert(&bare, Format::Epub, &Options::default()).unwrap().data).unwrap();

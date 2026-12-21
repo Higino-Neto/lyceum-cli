@@ -1,6 +1,7 @@
-//! `lyceum-cli convert`: one book, or many at once.
+//! `lyceum-cli convert`: one book, or many at once. `lyceum-cli polish`: the
+//! same, with what nothing uses taken out and pictures packed tighter.
 use lexopt::prelude::*;
-use lyceum_convert::{convert_from, Format, Options, CHOICES};
+use lyceum_convert::{convert_from, Format, Options, Warning, CHOICES};
 use rayon::prelude::*;
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Read, Write};
@@ -15,11 +16,15 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const USAGE: &str = "\
 Usage: lyceum-cli convert [options] INPUT OUTPUT
        lyceum-cli convert [options] --to FORMAT INPUT... [--output-dir DIR]
+       lyceum-cli polish [options] INPUT OUTPUT
 
 The format of an input is recognised by its content; that of OUTPUT, by its
 extension. With --to, every INPUT is converted, folders included with all the
 books inside them, and each new book goes next to its source or into DIR.
-A dash stands for standard input or output.";
+A dash stands for standard input or output. polish converts as convert does,
+and also takes out the files nothing uses and packs pictures tighter without
+losing a pixel; with any option above it also changes the book, as with
+--punctuation typographic.";
 
 const GENERAL: &str = "\
 Options:
@@ -184,8 +189,10 @@ fn arguments() -> Result<Option<Arguments>, Problem> {
     while let Some(argument) = parser.next()? {
         match argument {
             Value(word) if !command => {
-                if word != "convert" {
-                    return usage(format!("unknown command {word:?}\n\n{USAGE}"));
+                match word.to_str() {
+                    Some("convert") => {}
+                    Some("polish") => arguments.options.polish = true,
+                    _ => return usage(format!("unknown command {word:?}\n\n{USAGE}")),
                 }
                 command = true;
             }
@@ -330,7 +337,7 @@ fn target(input: &Path, inside: Option<&Path>, folder: Option<&Path>, format: Fo
 /// What became of one book.
 struct Outcome {
     seconds: f64,
-    result: Result<Vec<String>, Problem>,
+    result: Result<Vec<Warning>, Problem>,
 }
 
 fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
@@ -369,7 +376,7 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
             };
             Problem(kind, e.to_string())
         })?;
-        let warnings = result.warnings.iter().map(ToString::to_string).collect();
+        let warnings = result.warnings.clone();
         if stdout {
             let mut out = std::io::stdout().lock();
             out.write_all(&result.data)
@@ -443,7 +450,7 @@ fn json_line(job: &Job, outcome: &Outcome) -> String {
                 if i > 0 {
                     out.push(',');
                 }
-                json_string(&mut out, warning);
+                json_string(&mut out, &warning.to_string());
             }
             out.push(']');
         }
@@ -497,7 +504,9 @@ fn run(arguments: &Arguments) -> Result<ExitCode, Problem> {
                     eprintln!("ok      {name} ({:.2} s)", outcome.seconds);
                 }
                 for warning in warnings {
-                    eprintln!("warning: {}{warning}", if many { format!("{name}: ") } else { String::new() });
+                    let label =
+                        if matches!(warning, Warning::Polished { .. }) { "polished" } else { "warning" };
+                    eprintln!("{label}: {}{warning}", if many { format!("{name}: ") } else { String::new() });
                 }
             }
             Ok(_) => {}

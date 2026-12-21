@@ -50,6 +50,8 @@ pub struct Options {
     /// `{title}`, `{author}`, `{section}`, `{page}` and `{pages}`. `None`
     /// leaves the default: nothing at the head, the number at the foot.
     pub header: Option<String>,
+    /// Takes out files nothing uses and packs pictures tighter, losing nothing.
+    pub polish: bool,
     pub footer: Option<String>,
 }
 
@@ -191,6 +193,11 @@ pub const CHOICES: &[Choice] = &[
          typed on a keyboard (default: as the book has them)",
     ),
     choice(
+        "polish",
+        "yes|no",
+        "Take out the files nothing uses and pack pictures tighter, losing nothing (default: no)",
+    ),
+    choice(
         "jacket",
         "yes|no",
         "A page after the cover with title, authors, series and description (default: no)",
@@ -310,6 +317,10 @@ impl Options {
                 "plain" | "straight" => self.punctuation = crate::book::Punctuation::Plain,
                 "kept" | "keep" | "" => self.punctuation = crate::book::Punctuation::Kept,
                 _ => return bad("typographic or plain"),
+            },
+            "polish" => match yes_or_no(value) {
+                Some(polish) => self.polish = polish,
+                None => return bad("yes or no"),
             },
             "jacket" => match yes_or_no(value) {
                 Some(jacket) => self.jacket = jacket,

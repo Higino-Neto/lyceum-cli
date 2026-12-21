@@ -32,6 +32,8 @@ pub enum Warning {
     RecognisedText { pages: usize },
     /// Letters the file does not identify, shown as a replacement sign.
     UnknownLetters { count: usize },
+    /// Not a loss: what polishing changed.
+    Polished { what: String, count: usize },
 }
 
 impl fmt::Display for Warning {
@@ -57,6 +59,7 @@ impl fmt::Display for Warning {
                 write!(f, "the text of {pages} scanned pages was recognised by a program and may have errors")
             }
             Warning::UnknownLetters { count } => write!(f, "{count} letters are not identified in the file"),
+            Warning::Polished { what, count } => write!(f, "{what}: {count}"),
             Warning::LostFixedLayout => f.write_str("fixed-layout pages became flowing text"),
         }
     }

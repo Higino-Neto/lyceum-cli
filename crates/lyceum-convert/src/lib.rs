@@ -125,6 +125,16 @@ pub fn convert_from(
     if to == Format::Azw3 {
         book.draw_formulas();
     }
+    if options.polish {
+        let files = book.drop_unused();
+        if files > 0 {
+            warnings.push(Warning::Polished { what: "unused files taken out".into(), count: files });
+        }
+        let saved = book.pack_pictures();
+        if saved > 0 {
+            warnings.push(Warning::Polished { what: "bytes saved in pictures".into(), count: saved });
+        }
+    }
     let mut conversion = write(&book, to, options)?;
     warnings.append(&mut conversion.warnings);
     Ok(Conversion { warnings, ..conversion })
