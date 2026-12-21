@@ -14,6 +14,7 @@
 pub(crate) mod build;
 mod cover;
 mod dom;
+mod jacket;
 mod language;
 mod links;
 pub(crate) mod metadata;

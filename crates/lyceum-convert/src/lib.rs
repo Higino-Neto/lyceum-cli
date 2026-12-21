@@ -110,6 +110,9 @@ pub fn convert_from(
             book.set_cover(&drawn, &mut warnings);
         }
     }
+    if options.jacket {
+        book.add_jacket();
+    }
     book.fit_pictures(options.profile, options.grey);
     if to != Format::Pdf {
         book.restructure(book::LARGEST_CHAPTER, book::Contents::Own);

@@ -36,6 +36,9 @@ pub struct Options {
     /// A book without a cover stays without one; by default an e-book gets
     /// a cover drawn with its title and author.
     pub no_drawn_cover: bool,
+    /// A page after the cover with the book's title, authors, series and
+    /// description.
+    pub jacket: bool,
 }
 
 /// A device, as far as a book needs to know it.
@@ -150,6 +153,11 @@ pub const CHOICES: &[Choice] = &[
          screen (default: generic, pictures as they are)",
     ),
     choice("grey", "yes|no", "Pictures in shades of grey, which are smaller; the cover keeps its colours"),
+    choice(
+        "jacket",
+        "yes|no",
+        "A page after the cover with title, authors, series and description (default: no)",
+    ),
     only(
         "draw-cover",
         "yes|no",
@@ -204,6 +212,10 @@ impl Options {
             "profile" => match Profile::from_name(value) {
                 Some(profile) => self.profile = profile,
                 None => return bad("a known device"),
+            },
+            "jacket" => match yes_or_no(value) {
+                Some(jacket) => self.jacket = jacket,
+                None => return bad("yes or no"),
             },
             "draw-cover" => match yes_or_no(value) {
                 Some(draw) => self.no_drawn_cover = !draw,
