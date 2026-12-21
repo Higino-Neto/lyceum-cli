@@ -153,6 +153,7 @@ impl Format {
                 | Format::Htmlz
                 | Format::Txt
                 | Format::Markdown
+                | Format::Fb2
         )
     }
 }
@@ -240,6 +241,7 @@ pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Co
         Format::Html => plain(html::write::write(book, html::write::Packing::Single, options.timestamp)?),
         Format::Htmlz => plain(html::write::write(book, html::write::Packing::Zipped, options.timestamp)?),
         Format::Txt => plain(text::write::write(book, text::write::Flavour::Plain)),
+        Format::Fb2 => plain(fb2::write::write(book)),
         Format::Markdown => plain(text::write::write(book, text::write::Flavour::Markdown)),
         _ => Err(Error::Unsupported { format, writing: true }),
     }

@@ -1,5 +1,7 @@
 //! FictionBook 2 in, also zipped (FBZ). Sections become chapters with
 //! titles at their depth, note bodies a file of notes, pictures files.
+pub(crate) mod write;
+
 use crate::book::build::{escape, escape_attribute, page, Builder};
 use crate::book::{Book, Contents, Contributor, Document, Identifier, Metadata, Node, Series};
 use crate::error::Error;
