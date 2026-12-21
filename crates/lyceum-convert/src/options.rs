@@ -41,6 +41,8 @@ pub struct Options {
     pub jacket: bool,
     /// Quotes, dashes and ellipses as typeset, or as typed.
     pub punctuation: crate::book::Punctuation,
+    /// Size, spacing and style of the text, over the book's own.
+    pub appearance: crate::book::Appearance,
 }
 
 /// A device, as far as a book needs to know it.
@@ -155,6 +157,17 @@ pub const CHOICES: &[Choice] = &[
          screen (default: generic, pictures as they are)",
     ),
     choice("grey", "yes|no", "Pictures in shades of grey, which are smaller; the cover keeps its colours"),
+    choice("text-size", "PERCENT", "Size of the text in percent of the book's own, like 120"),
+    choice("line-height", "RATIO", "Height of a line, in times the size of the text, like 1.5"),
+    choice("paragraphs", "indent|space", "Paragraphs told apart by an indent, or by a blank line"),
+    choice("justify", "yes|no", "Text justified, or ragged on the right (default: as the book has it)"),
+    choice("linear-tables", "yes|no", "Tables shown one cell after another, for narrow screens"),
+    choice(
+        "drop-css",
+        "LIST",
+        "Properties to take out of the book's style, like color,font-family; margin takes margin-top too",
+    ),
+    choice("extra-css", "CSS", "Rules added after the book's own"),
     choice(
         "punctuation",
         "typographic|plain",
@@ -221,6 +234,35 @@ impl Options {
                 Some(profile) => self.profile = profile,
                 None => return bad("a known device"),
             },
+            "text-size" => match value.trim().trim_end_matches('%').parse::<f32>() {
+                Ok(n) if (20.0..=500.0).contains(&n) => self.appearance.text_scale = Some(n),
+                _ => return bad("a percent between 20 and 500"),
+            },
+            "line-height" => match value.trim().parse::<f32>() {
+                Ok(n) if (0.8..=4.0).contains(&n) => self.appearance.line_height = Some(n),
+                _ => return bad("a number between 0.8 and 4"),
+            },
+            "paragraphs" => match value.trim().to_ascii_lowercase().as_str() {
+                "indent" | "indented" => self.appearance.paragraphs = Some(crate::book::Paragraphs::Indented),
+                "space" | "spaced" => self.appearance.paragraphs = Some(crate::book::Paragraphs::Spaced),
+                _ => return bad("indent or space"),
+            },
+            "justify" => match yes_or_no(value) {
+                Some(justify) => self.appearance.justify = Some(justify),
+                None => return bad("yes or no"),
+            },
+            "linear-tables" => match yes_or_no(value) {
+                Some(linear) => self.appearance.linear_tables = linear,
+                None => return bad("yes or no"),
+            },
+            "drop-css" => {
+                self.appearance.dropped = value
+                    .split([',', ';', ' '])
+                    .map(|p| p.trim().to_ascii_lowercase())
+                    .filter(|p| !p.is_empty())
+                    .collect();
+            }
+            "extra-css" => self.appearance.extra = value.to_owned(),
             "punctuation" => match value.trim().to_ascii_lowercase().as_str() {
                 "typographic" | "smart" => self.punctuation = crate::book::Punctuation::Typographic,
                 "plain" | "straight" => self.punctuation = crate::book::Punctuation::Plain,
@@ -343,6 +385,11 @@ mod tests {
                 "DEVICE" => "kobo",
                 "yes|no" => "yes",
                 "typographic|plain" => "plain",
+                "indent|space" => "space",
+                "LIST" => "color",
+                "PERCENT" => "120",
+                "RATIO" => "1.5",
+                "CSS" => "p{}",
                 _ => "x",
             };
             let mut options = Options::default();

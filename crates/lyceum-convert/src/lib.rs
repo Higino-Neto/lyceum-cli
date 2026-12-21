@@ -111,6 +111,7 @@ pub fn convert_from(
         }
     }
     book.set_punctuation(options.punctuation);
+    book.restyle(&options.appearance);
     if options.jacket {
         book.add_jacket();
     }

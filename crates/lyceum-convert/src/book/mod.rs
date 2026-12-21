@@ -11,6 +11,7 @@
 //! - stylesheets refer to files that exist, relative to themselves;
 //! - ids are unique within a chapter;
 //! - paths are unique even for file systems that ignore case.
+mod appearance;
 pub(crate) mod build;
 mod cover;
 mod dom;
@@ -22,6 +23,7 @@ mod split;
 mod start;
 mod typography;
 
+pub use appearance::{Appearance, Paragraphs};
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
 pub use metadata::{Contributor, Direction, Identifier, Metadata, Series};
