@@ -4,5 +4,6 @@ pub mod encoding;
 pub mod media;
 pub mod numbers;
 pub mod path;
+pub(crate) mod sfnt;
 pub mod text;
 pub mod zip;

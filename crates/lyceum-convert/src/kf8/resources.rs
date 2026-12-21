@@ -10,7 +10,7 @@ use flate2::Compression;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
-use std::io::{Read, Write};
+use std::io::Write;
 
 const LIMITS: Limits =
     Limits { formats: &["image/jpeg", "image/png", "image/gif"], edge: 4096, bytes: 5 * 1024 * 1024 };
@@ -106,53 +106,9 @@ fn prepare<'a>(resource: &'a Resource, by_path: &FxHashMap<&str, &'a Resource>) 
 
 /// A font as TrueType or OpenType, the two a Kindle reads.
 fn font(data: &[u8]) -> Option<(Cow<'_, [u8]>, &'static str)> {
-    let data = if data.starts_with(b"wOFF") { Cow::Owned(unpack_woff(data)?) } else { Cow::Borrowed(data) };
-    let kind = match data.get(..4)? {
-        b"OTTO" => "font/otf",
-        b"\0\x01\0\0" | b"true" => "font/ttf",
-        _ => return None,
-    };
+    let data = crate::util::sfnt::unpack(data)?;
+    let kind = if data.starts_with(b"OTTO") { "font/otf" } else { "font/ttf" };
     Some((data, kind))
-}
-
-/// WOFF is the same font with each table compressed.
-fn unpack_woff(data: &[u8]) -> Option<Vec<u8>> {
-    const LARGEST: usize = 64 * 1024 * 1024;
-    let short = |at: usize| Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?));
-    let long = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize);
-    let count = short(12)?;
-    let power = count.checked_ilog2()?;
-    let range = 16u16 << power;
-    let mut out = data.get(4..8)?.to_vec();
-    for value in [count, range, power as u16, (count * 16).wrapping_sub(range)] {
-        out.extend_from_slice(&value.to_be_bytes());
-    }
-    let mut body = Vec::new();
-    let body_start = 12 + 16 * count as usize;
-    for table in 0..count as usize {
-        let entry = 44 + 20 * table;
-        let (start, packed, length) = (long(entry + 4)?, long(entry + 8)?, long(entry + 12)?);
-        let bytes = data.get(start..start.checked_add(packed)?)?;
-        if length > LARGEST - body.len().min(LARGEST) {
-            return None;
-        }
-        out.extend_from_slice(data.get(entry..entry + 4)?);
-        out.extend_from_slice(data.get(entry + 16..entry + 20)?);
-        out.extend_from_slice(&((body_start + body.len()) as u32).to_be_bytes());
-        out.extend_from_slice(&(length as u32).to_be_bytes());
-        let before = body.len();
-        if packed < length {
-            flate2::read::ZlibDecoder::new(bytes).take(length as u64).read_to_end(&mut body).ok()?;
-        } else {
-            body.extend_from_slice(bytes);
-        }
-        if body.len() - before != length {
-            return None;
-        }
-        body.resize(body.len().next_multiple_of(4), 0);
-    }
-    out.extend(body);
-    Some(out)
 }
 
 fn font_record(font: &[u8]) -> Vec<u8> {
@@ -166,29 +122,4 @@ fn font_record(font: &[u8]) -> Vec<u8> {
     let mut encoder = ZlibEncoder::new(record, Compression::new(6));
     let written = encoder.write_all(font).and_then(|()| encoder.finish());
     written.expect("writing to memory does not fail")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unpacks_woff() {
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(6));
-        encoder.write_all(&[7; 101]).unwrap();
-        let packed = encoder.finish().unwrap();
-        let mut woff = b"wOFF\0\x01\0\0\0\0\0\0\0\x01\0\0".to_vec();
-        woff.resize(44, 0);
-        woff.extend_from_slice(b"glyf");
-        for value in [64, packed.len() as u32, 101, 0xabcd] {
-            woff.extend_from_slice(&value.to_be_bytes());
-        }
-        woff.extend_from_slice(&packed);
-        let (font, kind) = font(&woff).unwrap();
-        assert_eq!((kind, font.len(), &font[12..16]), ("font/ttf", 28 + 104, &b"glyf"[..]));
-        assert_eq!(font[28..129], [7; 101]);
-        for end in 0..woff.len() {
-            assert!(unpack_woff(&woff[..end]).is_none());
-        }
-    }
 }

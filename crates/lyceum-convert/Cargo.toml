@@ -13,6 +13,7 @@ default = ["system-fonts"]
 system-fonts = ["resvg/system-fonts"]
 
 [dependencies]
+brotli-decompressor = "6.4.2"
 chardetng = "0.1"
 crc32fast = "1"
 encoding_rs = "0.8"

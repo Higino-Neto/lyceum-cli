@@ -246,46 +246,10 @@ pub(crate) fn is_invisible(c: char) -> bool {
 
 /// The bytes of an OpenType font, out of its WOFF wrapping.
 fn opened(data: Arc<Vec<u8>>) -> Option<Arc<Vec<u8>>> {
-    match data.get(..4)? {
-        b"wOFF" => unwrap_woff(&data).map(Arc::new),
-        _ => Some(data),
+    match crate::util::sfnt::unpack(&data)? {
+        std::borrow::Cow::Borrowed(_) => Some(data),
+        std::borrow::Cow::Owned(font) => Some(Arc::new(font)),
     }
-}
-
-fn unwrap_woff(data: &[u8]) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let word = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
-    let count = u16::from_be_bytes(data.get(12..14)?.try_into().ok()?);
-    let flavor = data.get(4..8)?;
-    let power = (count.max(1)).ilog2();
-    let range = 16u16 << power;
-    let mut out = Vec::with_capacity(word(16)?.min(64 << 20) as usize);
-    out.extend_from_slice(flavor);
-    for n in [count, range, power as u16, (count * 16).wrapping_sub(range)] {
-        out.extend_from_slice(&n.to_be_bytes());
-    }
-    let mut body = Vec::new();
-    let start = 12 + 16 * count as usize;
-    for i in 0..count as usize {
-        let entry = 44 + 20 * i;
-        let (offset, packed, full) =
-            (word(entry + 4)? as usize, word(entry + 8)? as usize, word(entry + 12)? as usize);
-        let bytes = data.get(offset..offset.checked_add(packed)?)?;
-        out.extend_from_slice(data.get(entry..entry + 4)?);
-        out.extend_from_slice(&word(entry + 16)?.to_be_bytes());
-        out.extend_from_slice(&((start + body.len()) as u32).to_be_bytes());
-        out.extend_from_slice(&(full as u32).to_be_bytes());
-        if packed == full {
-            body.extend_from_slice(bytes);
-        } else {
-            flate2::read::ZlibDecoder::new(bytes).take(64 << 20).read_to_end(&mut body).ok()?;
-        }
-        while body.len() % 4 != 0 {
-            body.push(0);
-        }
-    }
-    out.append(&mut body);
-    Some(out)
 }
 
 /// Whether a font has what is needed to measure and to embed it.
