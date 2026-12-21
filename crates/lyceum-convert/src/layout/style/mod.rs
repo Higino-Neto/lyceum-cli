@@ -97,6 +97,10 @@ pub(crate) enum Display {
     Cell,
     Ruby,
     RubyText,
+    /// Children side by side, as a row of cells.
+    Flex,
+    /// Children in rows of [`Style::columns`] cells.
+    Grid,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -239,6 +243,10 @@ pub(crate) struct Style {
     pub float: Side,
     pub clear: Side,
     pub out_of_flow: bool,
+    /// Columns of a grid; 0 when it does not say.
+    pub columns: u16,
+    /// A flex box that stacks its children instead of lining them up.
+    pub flex_column: bool,
     /// Cut to nothing or pushed off the page.
     pub clipped: bool,
     pub margin: Edges<Length>,
@@ -335,6 +343,8 @@ impl Default for Style {
             float: Side::None,
             clear: Side::None,
             out_of_flow: false,
+            columns: 0,
+            flex_column: false,
             clipped: false,
             margin: [Length::ZERO; 4],
             padding: [Length::ZERO; 4],

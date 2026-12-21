@@ -561,16 +561,23 @@ impl Builder<'_> {
         block: &Arc<Style>,
         counter: &mut Counter,
     ) {
-        if style.display == Display::Table {
-            let table = self.table(index);
+        let laid_out = match style.display {
+            Display::Table => Some(self.table(index)),
+            Display::Flex | Display::Grid => self.grid(index, &style),
+            _ => None,
+        };
+        if let Some(table) = laid_out {
             let anchors = self.anchor(element).into_iter().collect();
-            let made = Block {
-                style,
-                content: Content::Table(table),
-                anchors,
-                marker: None,
-                role: Some(Role::Table),
+            // A grid is a layout, not a table of data, and takes the whole width.
+            let role = (style.display == Display::Table).then_some(Role::Table);
+            let style = if role.is_none() && style.width == Length::Auto {
+                let mut wide = Style::clone(&style);
+                wide.width = Length::Share(1.0);
+                Arc::new(wide)
+            } else {
+                style
             };
+            let made = Block { style, content: Content::Table(table), anchors, marker: None, role };
             self.place(made, pile, block);
             return;
         }
@@ -762,6 +769,61 @@ impl Builder<'_> {
             width: Length::Auto,
             height: Length::Auto,
         }
+    }
+
+    /// A flex box in a row, or a grid of several columns, as rows of cells.
+    /// `None` when it is better set as blocks: one column, text loose
+    /// beside the children, or more children in a row than a page holds.
+    fn grid(&mut self, index: usize, style: &Arc<Style>) -> Option<Table> {
+        let doc = self.doc;
+        let columns = match style.display {
+            Display::Flex if style.flex_column => return None,
+            Display::Grid => usize::from(style.columns),
+            _ => usize::MAX,
+        };
+        if columns < 2 {
+            return None;
+        }
+        let end = doc.element(index)?.close as usize;
+        let mut at = index + 1;
+        while at < end {
+            match &doc.nodes()[at] {
+                Node::Text(t) if !doc.text(t).trim().is_empty() => return None,
+                Node::Open(e) => at = e.close as usize,
+                _ => {}
+            }
+            at += 1;
+        }
+        let children: Vec<(usize, &Element)> = doc
+            .children(index)
+            .filter(|(i, _)| {
+                let child = self.styled.get(*i);
+                child.display != Display::None && !child.out_of_flow
+            })
+            .collect();
+        let per_row = columns.min(children.len());
+        if !(2..=8).contains(&per_row) {
+            return None;
+        }
+        let mut table = Table::default();
+        for row in children.chunks(per_row) {
+            let cells = row
+                .iter()
+                .map(|&(i, element)| {
+                    let mut own = Style::clone(self.styled.get(i));
+                    own.display = Display::Cell;
+                    // Tracks of `1fr` and items that grow share the row evenly.
+                    if own.width == Length::Auto {
+                        own.width = Length::Share(1.0 / per_row as f32);
+                    }
+                    self.cell(i, element, Arc::new(own))
+                })
+                .collect();
+            let mut line = Style::inside(style);
+            line.display = Display::Row;
+            table.rows.push(Row { style: Arc::new(line), head: false, anchors: vec![], cells });
+        }
+        Some(table)
     }
 
     fn table(&mut self, index: usize) -> Table {

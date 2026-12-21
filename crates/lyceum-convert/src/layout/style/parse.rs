@@ -129,6 +129,8 @@ fn copier(name: &str) -> Option<(Copy, bool)> {
         "padding-left" => own!(padding[LEFT]),
         "border" => own!(border),
         "display" => own!(display),
+        "flex-direction" => own!(flex_column),
+        "grid-template-columns" => own!(columns),
         "float" => own!(float),
         "width" => own!(width),
         "height" => own!(height),
@@ -584,7 +586,9 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
                 "none" => Display::None,
                 "inline" | "contents" => Display::Inline,
                 "inline-block" | "inline-table" | "inline-flex" | "inline-grid" => Display::InlineBlock,
-                "block" | "flex" | "grid" | "flow-root" | "oeb-page-head" | "oeb-page-foot" => Display::Block,
+                "flex" => Display::Flex,
+                "grid" => Display::Grid,
+                "block" | "flow-root" | "oeb-page-head" | "oeb-page-foot" => Display::Block,
                 "list-item" => Display::ListItem,
                 "table" => Display::Table,
                 "table-caption" => Display::Caption,
@@ -610,6 +614,14 @@ fn one(sink: &mut Sink, name: &str, value: &str) -> Option<()> {
             };
             let float = name == "float";
             sink.set(move |s, _| *if float { &mut s.float } else { &mut s.clear } = side)
+        }
+        "flex-direction" => {
+            let column = value_lower.starts_with("column");
+            sink.set(move |s, _| s.flex_column = column)
+        }
+        "grid-template-columns" => {
+            let columns = grid_columns(value_lower)?;
+            sink.set(move |s, _| s.columns = columns)
         }
         "position" => {
             let out = matches!(value_lower, "absolute" | "fixed");
@@ -774,8 +786,42 @@ fn font(sink: &mut Sink, value: &str) -> Option<()> {
     one(sink, "font-family", &parts[at + 1..].join(" "))
 }
 
+/// How many tracks `grid-template-columns` names: `1fr 2fr`, `repeat(3, 1fr)`.
+fn grid_columns(value: &str) -> Option<u16> {
+    let mut count = 0u16;
+    let mut rest = value.trim();
+    while !rest.is_empty() {
+        if let Some(inside) = rest.strip_prefix("repeat(") {
+            let end = inside.find(')')?;
+            let times: u16 = inside[..end].split(',').next()?.trim().parse().ok()?;
+            count = count.saturating_add(times);
+            rest = inside[end + 1..].trim_start();
+        } else if let Some(inside) = rest.strip_prefix("minmax(") {
+            let end = inside.find(')')?;
+            count = count.saturating_add(1);
+            rest = inside[end + 1..].trim_start();
+        } else {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            if !rest[..end].starts_with('[') {
+                count = count.saturating_add(1);
+            }
+            rest = rest[end..].trim_start();
+        }
+    }
+    (count > 0).then_some(count.min(12))
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn counts_grid_columns() {
+        assert_eq!(grid_columns("1fr 2fr"), Some(2));
+        assert_eq!(grid_columns("repeat(3, 1fr)"), Some(3));
+        assert_eq!(grid_columns("[a] 100px minmax(10px, 1fr) [b] auto"), Some(3));
+        assert_eq!(grid_columns(""), None);
+    }
+
     use super::*;
 
     fn style(css: &str) -> Style {
