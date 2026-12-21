@@ -23,8 +23,10 @@ pub enum Format {
     /// Plain text.
     Txt,
     Markdown,
-    /// FictionBook, also zipped (FBZ).
+    /// FictionBook.
     Fb2,
+    /// FictionBook in a ZIP.
+    Fbz,
     /// EPUB for Kobo readers.
     Kepub,
     /// The older Kindle format, and PalmDoc text.
@@ -40,7 +42,7 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 14] = [
+    pub const ALL: [Format; 15] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -51,6 +53,7 @@ impl Format {
         Format::Txt,
         Format::Markdown,
         Format::Fb2,
+        Format::Fbz,
         Format::Cbz,
         Format::Docx,
         Format::Odt,
@@ -77,7 +80,8 @@ impl Format {
             Format::Htmlz => &["htmlz"],
             Format::Txt => &["txt", "text"],
             Format::Markdown => &["md", "markdown"],
-            Format::Fb2 => &["fb2", "fbz"],
+            Format::Fb2 => &["fb2"],
+            Format::Fbz => &["fbz", "fb2.zip"],
             Format::Kepub => &["kepub.epub", "kepub"],
         }
     }
@@ -154,6 +158,7 @@ impl Format {
                 | Format::Txt
                 | Format::Markdown
                 | Format::Fb2
+                | Format::Fbz
         )
     }
 }
@@ -168,7 +173,7 @@ fn zipped(archive: &Archive) -> Option<Format> {
     }
     let names: Vec<String> = archive.names().map(str::to_ascii_lowercase).collect();
     if names.iter().any(|n| n.ends_with(".fb2")) {
-        return Some(Format::Fb2);
+        return Some(Format::Fbz);
     }
     if docx::is_docx(&names) {
         return Some(Format::Docx);
@@ -194,6 +199,7 @@ impl fmt::Display for Format {
             Format::Txt => "TXT",
             Format::Markdown => "Markdown",
             Format::Fb2 => "FB2",
+            Format::Fbz => "FBZ",
             Format::Kepub => "KEPUB",
             Format::Mobi => "MOBI",
             Format::Cbz => "CBZ",
@@ -211,7 +217,7 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
         Format::Html | Format::Htmlz => html::read(data, warnings),
         Format::Txt => text::read(data, false, warnings),
         Format::Markdown => text::read(data, true, warnings),
-        Format::Fb2 => fb2::read(data, warnings),
+        Format::Fb2 | Format::Fbz => fb2::read(data, warnings),
         // A KEPUB is an EPUB; the detection says so.
         Format::Kepub => epub::read(data, warnings),
         Format::Azw3 | Format::Mobi => mobi::read(data, warnings),
@@ -242,6 +248,17 @@ pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Co
         Format::Htmlz => plain(html::write::write(book, html::write::Packing::Zipped, options.timestamp)?),
         Format::Txt => plain(text::write::write(book, text::write::Flavour::Plain)),
         Format::Fb2 => plain(fb2::write::write(book)),
+        Format::Fbz => {
+            // Named after the book, in letters any system takes.
+            let stem: String =
+                book.metadata.title.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
+            let stem = stem.trim();
+            let name = format!("{}.fb2", if stem.is_empty() { "book" } else { stem });
+            plain(crate::util::zip::write(&[crate::util::zip::Packed::deflated(
+                name,
+                fb2::write::write(book),
+            )])?)
+        }
         Format::Markdown => plain(text::write::write(book, text::write::Flavour::Markdown)),
         _ => Err(Error::Unsupported { format, writing: true }),
     }
