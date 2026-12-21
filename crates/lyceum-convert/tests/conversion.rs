@@ -2,7 +2,7 @@
 mod support;
 
 use lyceum_convert::book::{Node, Series};
-use lyceum_convert::{convert, read, write, Error, Format, Options, Warning};
+use lyceum_convert::{convert, convert_from, read, write, Error, Format, Options, Warning};
 use support::{check, entry, kindle, page, sample, text_of, zip, CONTAINER};
 
 #[test]
@@ -168,6 +168,19 @@ fn polish_takes_out_files_nothing_uses() {
     let paths: Vec<&str> = book.resources.iter().map(|r| r.path.as_str()).collect();
     assert!(paths.iter().any(|p| p.ends_with("s.css")), "{paths:?}");
     assert!(!paths.iter().any(|p| p.ends_with("unused.css")), "{paths:?}");
+}
+
+#[test]
+fn hostile_nesting_neither_panics_nor_crawls() {
+    let lists =
+        format!("<html><body><ul>{}y{}</ul></body></html>", "<li><ul>".repeat(600), "</ul></li>".repeat(600));
+    let quotes = format!("# T\n\n{} x\n{}y\n", ">".repeat(50_000), "- ".repeat(20_000));
+    let started = std::time::Instant::now();
+    for to in [Format::Pdf, Format::Epub, Format::Azw3, Format::Docx] {
+        convert_from(lists.as_bytes(), Some(Format::Html), to, &Options::default()).unwrap();
+        convert_from(quotes.as_bytes(), Some(Format::Markdown), to, &Options::default()).unwrap();
+    }
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
 
 #[test]

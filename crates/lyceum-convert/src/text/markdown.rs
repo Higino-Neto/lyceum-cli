@@ -38,8 +38,61 @@ pub(super) fn to_html(text: &str) -> String {
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_HEADING_ATTRIBUTES;
     let mut out = String::with_capacity(text.len() * 5 / 4);
-    html::push_html(&mut out, Parser::new_ext(text, options));
+    html::push_html(&mut out, Parser::new_ext(&shallow(text), options));
     out
+}
+
+/// Quotes and lists nested deeper than any book nests them: past this the
+/// parser slows down with the square of the depth.
+const DEEPEST: usize = 32;
+
+/// The text with the markers of quotes and lists beyond [`DEEPEST`] taken
+/// off the start of each line.
+fn shallow(text: &str) -> std::borrow::Cow<'_, str> {
+    let deep = |line: &str| {
+        let mut depth = 0;
+        let mut rest = line.trim_start();
+        loop {
+            let next = rest
+                .strip_prefix('>')
+                .or_else(|| rest.strip_prefix("- "))
+                .or_else(|| rest.strip_prefix("* "))
+                .or_else(|| rest.strip_prefix("+ "));
+            match next {
+                Some(after) => {
+                    depth += 1;
+                    rest = after.trim_start();
+                }
+                None if depth > DEEPEST => return Some(line.len() - rest.len()),
+                None => return None,
+            }
+        }
+    };
+    if !text.lines().any(|l| deep(l).is_some()) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        match deep(line) {
+            Some(cut) => {
+                // Keep the first levels, drop the rest of the markers.
+                let mut kept = 0;
+                let mut at = 0;
+                let bytes = line.as_bytes();
+                while kept < DEEPEST && at < cut {
+                    if matches!(bytes[at], b'>' | b'-' | b'*' | b'+') {
+                        kept += 1;
+                    }
+                    at += 1;
+                }
+                out.push_str(&line[..at]);
+                out.push(' ');
+                out.push_str(&line[cut..]);
+            }
+            None => out.push_str(line),
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 #[cfg(test)]
@@ -53,5 +106,13 @@ mod tests {
         assert_eq!(rest, "# One\n");
         assert!(to_html("| a | b |\n|---|---|\n| 1 | 2 |\n").contains("<table>"));
         assert!(to_html("x[^1]\n\n[^1]: note").contains("footnote"));
+    }
+
+    #[test]
+    fn keeps_nesting_within_reason() {
+        let deep = format!("{} x\n", ">".repeat(5000));
+        let html = to_html(&deep);
+        assert_eq!(html.matches("<blockquote>").count(), DEEPEST);
+        assert!(html.contains('x'));
     }
 }

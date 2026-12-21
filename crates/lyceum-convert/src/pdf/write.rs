@@ -597,6 +597,11 @@ impl Painter<'_> {
         if kind == Some("image/svg+xml") || kind.is_none() && memchr::memmem::find(data, b"<svg").is_some() {
             return drawing(data);
         }
+        // A picture larger than any page needs is an attack, or a mistake.
+        let (width, height) = images::dimensions(data, kind?)?;
+        if width * height > MOST_PIXELS {
+            return None;
+        }
         let shared = || krilla::Data::from(data.clone());
         let direct = match kind {
             _ if images::is_turned(data) => None,
@@ -614,6 +619,8 @@ impl Painter<'_> {
 }
 
 const FOLIO: Color = Color(90, 90, 90, 255);
+/// 16 000 by 10 000: more than any printer prints on a page.
+const MOST_PIXELS: f32 = 160e6;
 /// Letters that are there only for programs.
 const UNSEEN: Color = Color(0, 0, 0, 0);
 

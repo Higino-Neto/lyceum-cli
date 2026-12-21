@@ -197,7 +197,8 @@ impl<'c, 'a> Flow<'c, 'a> {
             left *= shrink;
             right *= shrink;
         }
-        let mut inner = width - left - right - around;
+        // Padding nested past the page leaves a sliver, never less.
+        let mut inner = (width - left - right - around).max(1.0);
         let is_table = matches!(block.content, Content::Table(_));
         let boxed = |w: f32| if style.border_box { w - around } else { w };
         let mut wanted = style.width.of(width).map(boxed);
@@ -636,7 +637,8 @@ impl<'c, 'a> Flow<'c, 'a> {
         let sizes: Vec<ObjectSize> = insets.iter().flatten().map(|i| ObjectSize { width: i.width }).collect();
         let mut measured = lines::measure(&mut self.context.shaper, text, style, &sizes);
         let i = &style.inherited;
-        let indent = i.indent.or_zero(width).clamp(-0.9 * width, 0.9 * width);
+        let reach = 0.9 * width.max(0.0);
+        let indent = i.indent.or_zero(width).clamp(-reach, reach);
         let pitch = line_height(style);
         // A line needs some room beside the floats.
         let least = measured.extremes().0.min(0.3 * width).max(3.0 * i.size).min(width);
