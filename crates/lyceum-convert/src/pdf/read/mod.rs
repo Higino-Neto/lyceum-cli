@@ -680,3 +680,35 @@ fn draw_page<'a>(
     }
     out
 }
+
+/// Each page of a PDF drawn, `scale` pixels to a point, cut to what is
+/// drawn on it; `None` for a blank page.
+pub(crate) fn drawn_pages(data: Vec<u8>, scale: f32) -> Vec<Option<image::RgbaImage>> {
+    let Ok(pdf) = Pdf::new(data) else { return Vec::new() };
+    pdf.pages()
+        .iter()
+        .map(|page| {
+            let (width, height) = page.render_dimensions();
+            let whole = extract::Area { x0: 0.0, y0: 0.0, x1: width, y1: height };
+            let drawn = render::areas(page, &[whole], scale).pop()??.into_rgba8();
+            ink(&drawn)
+        })
+        .collect()
+}
+
+/// The part of a picture that is not white, with a pixel of white around.
+fn ink(picture: &image::RgbaImage) -> Option<image::RgbaImage> {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, pixel) in picture.enumerate_pixels() {
+        if pixel.0[..3].iter().any(|c| *c < 245) {
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x), bottom.max(y));
+        }
+    }
+    if left > right {
+        return None;
+    }
+    let (left, top) = (left.saturating_sub(1), top.saturating_sub(1));
+    let width = (right + 2).min(picture.width()) - left;
+    let height = (bottom + 2).min(picture.height()) - top;
+    Some(image::imageops::crop_imm(picture, left, top, width, height).to_image())
+}

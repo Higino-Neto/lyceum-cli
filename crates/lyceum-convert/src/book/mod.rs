@@ -15,6 +15,7 @@ mod appearance;
 pub(crate) mod build;
 mod cover;
 mod dom;
+mod formulas;
 mod jacket;
 mod language;
 mod links;

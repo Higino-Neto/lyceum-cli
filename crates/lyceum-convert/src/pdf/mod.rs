@@ -2,5 +2,5 @@
 mod read;
 mod write;
 
-pub(crate) use read::read;
+pub(crate) use read::{drawn_pages, read};
 pub(crate) use write::write;

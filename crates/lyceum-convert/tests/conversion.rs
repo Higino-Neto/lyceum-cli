@@ -133,6 +133,21 @@ fn contents_follow_the_titles_chosen() {
 }
 
 #[test]
+fn kindle_books_show_formulas_as_pictures() {
+    let body = "<p>A square <math><msup><mi>x</mi><mn>2</mn></msup></math> and</p>\
+                <math display='block'><mfrac><mn>1</mn><mi>n</mi></mfrac></math>";
+    let out = convert(&rough(body), Format::Azw3, &Options::default()).unwrap();
+    assert!(!out.warnings.iter().any(|w| w.to_string().contains("formula")), "{:?}", out.warnings);
+    let (book, _) = read(&out.data).unwrap();
+    let is_formula = |c: &lyceum_convert::book::Chapter| {
+        let doc = &c.document;
+        doc.descendants(0).filter(|(_, e)| doc.attribute(e, "class") == Some("formula")).count()
+    };
+    let formulas: usize = book.chapters.iter().map(is_formula).sum();
+    assert_eq!(formulas, 2);
+}
+
+#[test]
 fn draws_a_cover_when_there_is_none() {
     let bare = rough("<h1>Um</h1><p>Texto.</p>");
     let (book, _) = read(&convert(&bare, Format::Epub, &Options::default()).unwrap().data).unwrap();

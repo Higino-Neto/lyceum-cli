@@ -122,6 +122,9 @@ pub fn convert_from(
         // Paper is not cut in files, but its outline follows the titles chosen.
         book.restructure_by(usize::MAX, book::Contents::Own, &options.titles);
     }
+    if to == Format::Azw3 {
+        book.draw_formulas();
+    }
     let mut conversion = write(&book, to, options)?;
     warnings.append(&mut conversion.warnings);
     Ok(Conversion { warnings, ..conversion })
