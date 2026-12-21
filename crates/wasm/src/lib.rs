@@ -1,5 +1,5 @@
 //! `lyceum-convert` for JavaScript. It blocks while it works: call it in a worker.
-use lyceum_convert::{Format, Paper};
+use lyceum_convert::{Format, Paper, CHOICES};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
@@ -59,6 +59,17 @@ impl Options {
         self.inner.page_count = Some(pages).filter(|n| *n > 0);
     }
 
+    /// Sets any choice of `choices()` from its text, as a person writes it.
+    pub fn set(&mut self, name: &str, value: &str) -> Result<(), JsError> {
+        self.inner.set(name, value).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// A picture to use as the cover.
+    #[wasm_bindgen(js_name = setCover)]
+    pub fn set_cover(&mut self, data: Vec<u8>) {
+        self.inner.cover = Some(Arc::new(data));
+    }
+
     /// A font for scripts that the built-in ones do not cover. There are no
     /// system fonts here.
     #[wasm_bindgen(js_name = addFont)]
@@ -99,4 +110,37 @@ pub fn convert(data: &[u8], to: &str, options: &Options) -> Result<Conversion, J
     let format = format.ok_or_else(|| JsError::new(&format!("cannot write {to:?}")))?;
     let inner = lyceum_convert::convert(data, format, &options.inner)?;
     Ok(Conversion { inner })
+}
+
+/// The formats read and written, by extension, as JSON:
+/// `{"read": ["epub", ...], "write": [...]}`.
+#[wasm_bindgen]
+pub fn formats() -> String {
+    let list = |test: fn(Format) -> bool| {
+        let names: Vec<String> =
+            Format::ALL.into_iter().filter(|f| test(*f)).map(|f| format!("\"{}\"", f.extension())).collect();
+        names.join(",")
+    };
+    format!("{{\"read\":[{}],\"write\":[{}]}}", list(Format::can_read), list(Format::can_write))
+}
+
+/// Every choice `Options.set` takes, as JSON: name, value, help and the
+/// formats written that heed it (none for all).
+#[wasm_bindgen]
+pub fn choices() -> String {
+    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let items: Vec<String> = CHOICES
+        .iter()
+        .map(|c| {
+            let formats: Vec<String> = c.formats.iter().map(|f| quote(f.extension())).collect();
+            format!(
+                "{{\"name\":{},\"value\":{},\"help\":{},\"formats\":[{}]}}",
+                quote(c.name),
+                quote(c.value),
+                quote(c.help),
+                formats.join(",")
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
 }

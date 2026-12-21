@@ -18,6 +18,7 @@ pub(crate) struct Limits {
 /// Finds another file of the book, for drawings that use pictures.
 pub(crate) type Lookup<'a> = dyn Fn(&str) -> Option<&'a [u8]> + Send + Sync + 'a;
 
+#[derive(Debug)]
 pub(crate) struct Unreadable;
 
 /// New bytes and their type, or `None` when the picture can go as it is.
@@ -41,6 +42,54 @@ pub(crate) fn prepare(
     }
     let picture = decode(data, format)?;
     encode(shrink(picture, limits.edge, limits.edge), limits).map(Some)
+}
+
+/// The picture made for a screen of `width` by `height` pixels, turned to
+/// fit the way it is drawn, and grey for a grey screen. Keeps its kind;
+/// `None` when it is right as it is, or of a kind this does not rewrite.
+pub(crate) fn fit(
+    data: &[u8],
+    (width, height): (u32, u32),
+    grey: bool,
+) -> Result<Option<Vec<u8>>, Unreadable> {
+    let format = image::guess_format(data).map_err(|_| Unreadable)?;
+    if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
+        return Ok(None);
+    }
+    let decoder =
+        ImageReader::with_format(Cursor::new(data), format).into_decoder().map_err(|_| Unreadable)?;
+    let (w, h) = decoder.dimensions();
+    let (width, height) = if w > h { (width.max(height), width.min(height)) } else { (width, height) };
+    let large = w > width || h > height;
+    if !large && !grey {
+        return Ok(None);
+    }
+    let picture = decode(data, format)?;
+    let colour = grey && has_colour(&picture);
+    if !large && !colour {
+        return Ok(None);
+    }
+    let mut picture = shrink(picture, width, height);
+    if colour {
+        picture = if picture.color().has_alpha() {
+            DynamicImage::ImageLumaA8(picture.to_luma_alpha8())
+        } else {
+            DynamicImage::ImageLuma8(picture.to_luma8())
+        };
+    }
+    let out = if format == ImageFormat::Png { png(&picture)? } else { jpeg(&picture, 88)? };
+    // Shrinking a small file can make it larger.
+    Ok((out.len() < data.len() || large).then_some(out))
+}
+
+/// Some pixel is not a shade of grey.
+fn has_colour(picture: &DynamicImage) -> bool {
+    if !matches!(picture.color().channel_count(), 3 | 4) {
+        return false;
+    }
+    let pixels = picture.to_rgb8();
+    let near = |a: u8, b: u8| a.abs_diff(b) <= 6;
+    pixels.pixels().any(|p| !near(p[0], p[1]) || !near(p[1], p[2]))
 }
 
 /// A small JPEG of a picture, at most as large as asked.
@@ -97,7 +146,9 @@ pub(crate) fn png(picture: &DynamicImage) -> Result<Vec<u8>, Unreadable> {
 pub(crate) fn jpeg(picture: &DynamicImage, quality: u8) -> Result<Vec<u8>, Unreadable> {
     let mut out = Vec::new();
     let encoder = JpegEncoder::new_with_quality(&mut out, quality);
-    let result = if picture.color().has_alpha() {
+    let result = if let DynamicImage::ImageLuma8(grey) = picture {
+        grey.write_with_encoder(encoder)
+    } else if picture.color().has_alpha() {
         let pixels = picture.to_rgba8();
         let over = |c: u8, a: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32) + 127) / 255) as u8;
         let flat = image::RgbImage::from_fn(pixels.width(), pixels.height(), |x, y| {

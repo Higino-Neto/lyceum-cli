@@ -15,6 +15,25 @@ pub fn sniff(data: &[u8]) -> Option<&'static str> {
     })
 }
 
+/// The usual extension of a media type, without the dot.
+pub fn extension(media_type: &str) -> &'static str {
+    match media_type {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        "image/bmp" => "bmp",
+        "text/css" => "css",
+        "application/xhtml+xml" => "xhtml",
+        "font/ttf" => "ttf",
+        "font/otf" => "otf",
+        "font/woff" => "woff",
+        "font/woff2" => "woff2",
+        _ => "bin",
+    }
+}
+
 pub fn by_extension(path: &str) -> Option<&'static str> {
     Some(match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
         "xhtml" | "html" | "htm" | "xht" => "application/xhtml+xml",

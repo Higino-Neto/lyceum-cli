@@ -1,194 +1,518 @@
-//! `lyceum-cli convert INPUT OUTPUT`
+//! `lyceum-cli convert`: one book, or many at once.
 use lexopt::prelude::*;
-use lyceum_convert::{convert, Format, Options, Paper};
-use std::error::Error;
+use lyceum_convert::{convert, Format, Options, CHOICES};
+use rayon::prelude::*;
+use std::fmt::Write as _;
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const HELP: &str = "\
-Converts e-books.
-
+const USAGE: &str = "\
 Usage: lyceum-cli convert [options] INPUT OUTPUT
+       lyceum-cli convert [options] --to FORMAT INPUT... [--output-dir DIR]
 
-Reads EPUB and PDF. Writes EPUB, PDF and AZW3. The format of INPUT is recognised
-by its content; that of OUTPUT, by its extension.
+The format of an input is recognised by its content; that of OUTPUT, by its
+extension. With --to, every INPUT is converted, folders included with all the
+books inside them, and each new book goes next to its source or into DIR.
+A dash stands for standard input or output.";
 
-Options for PDF:
-      --page SIZE     a4, a5, a6, b5, letter, legal, or WIDTHxHEIGHT with mm,
-                      cm, in or pt, like 6x9in (default: a5)
-      --font-size N   Size of the main text in points (default: 10.5)
-      --margin N      Margins, with a unit like 15mm. One for all sides, or four:
-                      top,right,bottom,left
-
-Options for AZW3:
-      --pages N       Pages of the printed edition, for the page numbers of the
-                      Kindle. Used when the book does not mark its pages itself;
-                      without it they are estimated
-
+const GENERAL: &str = "\
 Options:
-  -j, --threads N   Threads to use (default: one per processor, 8 at most)
-  -q, --quiet       Do not print warnings
-  -h, --help        Print this help
-  -V, --version     Print the version
+      --to FORMAT        Format to write, for many books or for standard output
+  -o, --output-dir DIR   Folder for the new books, keeping the inputs' folders
+      --cover FILE       Picture to use as the cover
+      --font FILE        Font for letters that the book's fonts lack (PDF)
+      --no-clobber       Never replace a file that exists
+      --json             One line of JSON for each book on standard output
+  -j, --threads N        Threads to use (default: one per processor, 8 at most)
+  -q, --quiet            Print only errors
+      --list-formats     Print the formats read and written
+  -h, --help             Print this help
+  -V, --version          Print the version
 
-Exit status: 0 when the book was converted, 1 when it was not, 2 for wrong usage.
-SOURCE_DATE_EPOCH sets the date recorded in the file.
-";
+Exit status: 0 when every book was converted; 1 when one was not; 2 for wrong
+usage; 3 when an input cannot be read; 4 for a format that cannot be read or
+written; 6 when an output cannot be written. SOURCE_DATE_EPOCH sets the date
+recorded in the files.";
 
-struct Arguments {
-    input: PathBuf,
-    output: PathBuf,
-    format: Format,
-    paper: Paper,
-    pages: Option<u32>,
-    threads: usize,
-    quiet: bool,
+/// Names the app's own command uses, for the same choices.
+const ALIASES: [(&str, &str); 5] = [
+    ("authors", "author"),
+    ("tags", "subjects"),
+    ("series-index", "series-position"),
+    ("pubdate", "published"),
+    ("comments", "description"),
+];
+
+/// Kinds of failure, each with its exit status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Failure {
+    Convert = 1,
+    Usage = 2,
+    Input = 3,
+    Format = 4,
+    Output = 6,
 }
 
-/// A length with its unit, in points.
-fn length(text: &str) -> Option<f32> {
-    let text = text.trim();
-    let split = text.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(text.len());
-    let unit = match &text[split..] {
-        "mm" => 72.0 / 25.4,
-        "cm" => 72.0 / 2.54,
-        "in" => 72.0,
-        "pt" | "" => 1.0,
-        _ => return None,
-    };
-    text[..split].trim().parse::<f32>().ok().map(|n| n * unit).filter(|n| (0.0..=14_400.0).contains(n))
-}
-
-fn page(text: &str) -> Option<(f32, f32)> {
-    let text = text.to_ascii_lowercase();
-    let (width, height) = match text.as_str() {
-        "a4" => (595.28, 841.89),
-        "a5" => (419.53, 595.28),
-        "a6" => (297.64, 419.53),
-        "b5" => (498.9, 708.66),
-        "letter" => (612.0, 792.0),
-        "legal" => (612.0, 1008.0),
-        _ => {
-            let (width, height) = text.split_once('x')?;
-            let unit = &height[height.find(|c: char| c.is_ascii_alphabetic())?..];
-            let has_unit = width.ends_with(|c: char| c.is_ascii_alphabetic());
-            let width = if has_unit { width.to_owned() } else { format!("{width}{unit}") };
-            (length(&width)?, length(height)?)
+impl Failure {
+    fn code(self) -> &'static str {
+        match self {
+            Failure::Convert => "conversion",
+            Failure::Usage => "usage",
+            Failure::Input => "input",
+            Failure::Format => "format",
+            Failure::Output => "output",
         }
-    };
-    (width >= 72.0 && height >= 72.0).then_some((width, height))
-}
-
-fn margins(text: &str) -> Option<[f32; 4]> {
-    let sides: Vec<f32> = text.split(',').map(length).collect::<Option<_>>()?;
-    match sides[..] {
-        [all] => Some([all; 4]),
-        [top, right, bottom, left] => Some([top, right, bottom, left]),
-        _ => None,
     }
 }
 
+struct Problem(Failure, String);
+
+impl<E: std::error::Error> From<E> for Problem {
+    fn from(e: E) -> Self {
+        Problem(Failure::Usage, e.to_string())
+    }
+}
+
+fn usage<T>(message: impl Into<String>) -> Result<T, Problem> {
+    Err(Problem(Failure::Usage, message.into()))
+}
+
+#[derive(Default)]
+struct Arguments {
+    paths: Vec<PathBuf>,
+    to: Option<Format>,
+    output_dir: Option<PathBuf>,
+    options: Options,
+    no_clobber: bool,
+    json: bool,
+    quiet: bool,
+    threads: Option<usize>,
+}
+
+/// One book to convert.
+struct Job {
+    input: PathBuf,
+    output: PathBuf,
+    format: Format,
+}
+
+fn help() -> String {
+    let mut out = format!("Converts e-books.\n\n{USAGE}\n\n{}\n\n", formats());
+    let mut current: Option<&[Format]> = None;
+    for choice in CHOICES {
+        if current != Some(choice.formats) {
+            current = Some(choice.formats);
+            let names: Vec<String> = choice.formats.iter().map(ToString::to_string).collect();
+            let _ = match names.len() {
+                0 => writeln!(out, "Options for every format:"),
+                _ => writeln!(out, "\nOptions for {}:", names.join(" and ")),
+            };
+        }
+        let flag = format!("--{} {}", choice.name, choice.value);
+        let _ = writeln!(out, "{}", wrap(&flag, choice.help));
+    }
+    let _ = writeln!(out, "\n{GENERAL}");
+    out
+}
+
+/// A flag and its help in two columns, the help wrapped at 80 characters.
+fn wrap(flag: &str, help: &str) -> String {
+    const INDENT: usize = 30;
+    let mut out = format!("      {flag}");
+    let mut column = out.len();
+    if column >= INDENT - 1 {
+        out.push('\n');
+        column = 0;
+    }
+    out.push_str(&" ".repeat(INDENT - column));
+    column = INDENT;
+    for word in help.split_whitespace() {
+        if column + word.len() >= 80 && column > INDENT {
+            out.push('\n');
+            out.push_str(&" ".repeat(INDENT));
+            column = INDENT;
+        } else if column > INDENT {
+            out.push(' ');
+            column += 1;
+        }
+        out.push_str(word);
+        column += word.len();
+    }
+    out
+}
+
+fn formats() -> String {
+    let list = |test: fn(Format) -> bool| {
+        let names: Vec<String> =
+            Format::ALL.into_iter().filter(|f| test(*f)).map(|f| f.to_string()).collect();
+        names.join(", ")
+    };
+    format!("Reads: {}.\nWrites: {}.", list(Format::can_read), list(Format::can_write))
+}
+
 /// `None` when there is nothing left to do.
-fn arguments() -> Result<Option<Arguments>, Box<dyn Error>> {
-    let mut paths: Vec<PathBuf> = Vec::new();
-    let mut threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
-    let mut quiet = false;
-    let mut paper = Paper::default();
-    let mut pages = None;
-    let mut command = false;
+fn arguments() -> Result<Option<Arguments>, Problem> {
     let mut parser = lexopt::Parser::from_env();
+    let mut arguments = Arguments::default();
+    let mut command = false;
     while let Some(argument) = parser.next()? {
         match argument {
-            Short('j') | Long("threads") => threads = parser.value()?.parse::<usize>()?.max(1),
-            Short('q') | Long("quiet") => quiet = true,
-            Long("page") => {
-                let value = parser.value()?.string()?;
-                (paper.width, paper.height) =
-                    page(&value).ok_or_else(|| format!("unknown page size {value:?}"))?;
+            Value(word) if !command => {
+                if word != "convert" {
+                    return usage(format!("unknown command {word:?}\n\n{USAGE}"));
+                }
+                command = true;
             }
-            Long("pages") => pages = Some(parser.value()?.parse::<u32>()?).filter(|n| *n > 0),
-            Long("font-size") => {
-                let value = parser.value()?.string()?;
-                let size = length(&value).filter(|n| (4.0..=72.0).contains(n));
-                paper.font_size = size.ok_or_else(|| format!("{value:?} is not a font size from 4 to 72"))?;
+            Value(path) => arguments.paths.push(path.into()),
+            Short('j') | Long("threads") => {
+                arguments.threads = Some(parser.value()?.parse::<usize>()?.max(1))
             }
-            Long("margin") => {
-                let value = parser.value()?.string()?;
-                paper.margins = margins(&value).ok_or_else(|| format!("{value:?} is not a margin"))?;
+            Short('q') | Long("quiet") => arguments.quiet = true,
+            Long("json") => arguments.json = true,
+            Long("no-clobber") => arguments.no_clobber = true,
+            Long("to") => {
+                let name = parser.value()?.string()?;
+                let format = Format::from_extension(&name).filter(|f| f.can_write());
+                arguments.to =
+                    Some(format.ok_or_else(|| Problem(Failure::Format, format!("cannot write {name:?}")))?);
+            }
+            Short('o') | Long("output-dir") => arguments.output_dir = Some(parser.value()?.into()),
+            Long("cover") => {
+                let path = PathBuf::from(parser.value()?);
+                arguments.options.cover = Some(Arc::new(read_file(&path)?));
+            }
+            Long("font") => {
+                let path = PathBuf::from(parser.value()?);
+                arguments.options.fonts.push(Arc::new(read_file(&path)?));
+            }
+            Long("list-formats") => {
+                println!("{}", formats());
+                return Ok(None);
             }
             Short('h') | Long("help") => {
-                print!("{HELP}");
+                print!("{}", help());
                 return Ok(None);
             }
             Short('V') | Long("version") => {
                 println!("lyceum-cli {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
-            Value(word) if !command && word == "convert" => command = true,
-            Value(word) if !command => {
-                return Err(format!("unknown command {word:?}; try: lyceum-cli convert INPUT OUTPUT").into())
+            Long(name) => {
+                let name = ALIASES.iter().find(|(alias, _)| *alias == name).map_or(name, |(_, real)| *real);
+                if !CHOICES.iter().any(|c| c.name == name) {
+                    return usage(format!("unknown option --{name}; see --help"));
+                }
+                let name = name.to_owned();
+                let value = parser.value()?.string()?;
+                arguments
+                    .options
+                    .set(&name, &value)
+                    .map_err(|e| Problem(Failure::Usage, format!("--{name}: {e}")))?;
             }
-            Value(path) if paths.len() < 2 => paths.push(path.into()),
             _ => return Err(argument.unexpected().into()),
         }
     }
     if !command {
-        return Err("expected a command; try: lyceum-cli convert INPUT OUTPUT".into());
+        return usage(format!("expected a command\n\n{USAGE}"));
     }
-    let [input, output] = <[PathBuf; 2]>::try_from(paths).map_err(|_| "expected INPUT and OUTPUT")?;
-    let extension = output.extension().unwrap_or_default().to_string_lossy();
-    let format = Format::from_extension(&extension).filter(|f| f.can_write());
-    let format = format.ok_or_else(|| format!("cannot tell the output format from {output:?}"))?;
-    Ok(Some(Arguments { input, output, format, paper, pages, threads, quiet }))
+    Ok(Some(arguments))
 }
 
-/// Writes next to the destination and renames, so a failure leaves no half file.
-fn save(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}.part", std::process::id()));
-    let partial = path.with_file_name(name);
-    let result = std::fs::write(&partial, data).and_then(|()| std::fs::rename(&partial, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&partial);
-    }
-    result
+fn read_file(path: &Path) -> Result<Vec<u8>, Problem> {
+    std::fs::read(path).map_err(|e| Problem(Failure::Input, format!("{}: {e}", path.display())))
 }
 
-fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    rayon::ThreadPoolBuilder::new().num_threads(arguments.threads).build_global()?;
-    let describe = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
-    let input = std::fs::read(&arguments.input).map_err(|e| describe(&arguments.input, e))?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let timestamp = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|t| t.parse().ok()).unwrap_or(now);
-    let mut options = Options::with_timestamp(timestamp);
-    options.paper = arguments.paper;
-    options.page_count = arguments.pages;
-    options.title = arguments.input.file_stem().map(|s| s.to_string_lossy().into_owned());
-    let result = convert(&input, arguments.format, &options)?;
-    save(&arguments.output, &result.data).map_err(|e| describe(&arguments.output, e))?;
-    for (extension, data) in &result.sidecars {
-        let path = arguments.output.with_extension(extension);
-        save(&path, data).map_err(|e| describe(&path, e))?;
+/// The format a file name asks for.
+fn format_of(path: &Path) -> Option<Format> {
+    Format::from_extension(&path.extension()?.to_string_lossy()).filter(|f| f.can_write())
+}
+
+/// Whether a file found in a folder looks like a book this can read.
+fn is_book(path: &Path) -> bool {
+    let extension = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    Format::ALL.into_iter().any(|f| f.can_read() && f.extension() == extension)
+}
+
+fn plan(arguments: &Arguments) -> Result<Vec<Job>, Problem> {
+    let paths = &arguments.paths;
+    let Some(to) = arguments.to else {
+        // INPUT OUTPUT
+        let [input, output] = &paths[..] else {
+            return usage(format!("expected INPUT and OUTPUT, or --to FORMAT\n\n{USAGE}"));
+        };
+        let format = format_of(output).ok_or_else(|| {
+            Problem(Failure::Format, format!("cannot tell the format to write from {output:?}"))
+        })?;
+        return Ok(vec![Job { input: input.clone(), output: output.clone(), format }]);
+    };
+    if paths.is_empty() {
+        return usage("no input given");
     }
-    if !arguments.quiet {
-        result.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
+    let mut jobs = Vec::new();
+    for path in paths {
+        if path.as_os_str() == "-" {
+            jobs.push(Job { input: path.clone(), output: path.clone(), format: to });
+            continue;
+        }
+        if path.is_dir() {
+            let mut found = Vec::new();
+            books_in(path, &mut found)
+                .map_err(|e| Problem(Failure::Input, format!("{}: {e}", path.display())))?;
+            found.sort();
+            for book in found {
+                let inside = book.strip_prefix(path).unwrap_or(&book).to_path_buf();
+                let output = target(&book, Some(&inside), arguments.output_dir.as_deref(), to);
+                jobs.push(Job { input: book, output, format: to });
+            }
+        } else {
+            let output = target(path, None, arguments.output_dir.as_deref(), to);
+            jobs.push(Job { input: path.clone(), output, format: to });
+        }
+    }
+    Ok(jobs)
+}
+
+fn books_in(folder: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            books_in(&path, out)?;
+        } else if is_book(&path) {
+            out.push(path);
+        }
     }
     Ok(())
 }
 
+/// Where the new book goes: next to its source, or in the output folder under
+/// the same folders as inside the folder given.
+fn target(input: &Path, inside: Option<&Path>, folder: Option<&Path>, format: Format) -> PathBuf {
+    let name = input.file_name().unwrap_or_default();
+    let base = match (folder, inside) {
+        (Some(folder), Some(inside)) => folder.join(inside),
+        (Some(folder), None) => folder.join(name),
+        (None, _) => input.to_path_buf(),
+    };
+    base.with_extension(format.extension())
+}
+
+/// What became of one book.
+struct Outcome {
+    seconds: f64,
+    result: Result<Vec<String>, Problem>,
+}
+
+fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
+    let started = Instant::now();
+    let result = (|| {
+        let stdin = job.input.as_os_str() == "-";
+        let stdout = job.output.as_os_str() == "-";
+        if !stdout && job.output == job.input {
+            return Err(Problem(
+                Failure::Output,
+                "the new book would replace its source; use --output-dir".into(),
+            ));
+        }
+        if !stdout && arguments.no_clobber && job.output.exists() {
+            return Err(Problem(Failure::Output, format!("{} exists", job.output.display())));
+        }
+        let input = if stdin {
+            let mut data = Vec::new();
+            std::io::stdin().read_to_end(&mut data).map_err(|e| Problem(Failure::Input, e.to_string()))?;
+            data
+        } else {
+            read_file(&job.input)?
+        };
+        let mut options = arguments.options.clone();
+        options.timestamp = timestamp;
+        if !stdin {
+            options.title = job.input.file_stem().map(|s| s.to_string_lossy().into_owned());
+        }
+        let result = convert(&input, job.format, &options).map_err(|e| {
+            let kind = match e {
+                lyceum_convert::Error::UnknownFormat | lyceum_convert::Error::Unsupported { .. } => {
+                    Failure::Format
+                }
+                _ => Failure::Convert,
+            };
+            Problem(kind, e.to_string())
+        })?;
+        let warnings = result.warnings.iter().map(ToString::to_string).collect();
+        if stdout {
+            let mut out = std::io::stdout().lock();
+            out.write_all(&result.data)
+                .and_then(|()| out.flush())
+                .map_err(|e| Problem(Failure::Output, e.to_string()))?;
+            return Ok(warnings);
+        }
+        let describe =
+            |path: &Path, e: std::io::Error| Problem(Failure::Output, format!("{}: {e}", path.display()));
+        if let Some(folder) = job.output.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(folder).map_err(|e| describe(folder, e))?;
+        }
+        save(&job.output, &result.data, arguments.no_clobber).map_err(|e| describe(&job.output, e))?;
+        for (extension, data) in &result.sidecars {
+            let path = job.output.with_extension(extension);
+            save(&path, data, false).map_err(|e| describe(&path, e))?;
+        }
+        Ok(warnings)
+    })();
+    Outcome { seconds: started.elapsed().as_secs_f64(), result }
+}
+
+/// Writes next to the destination and renames, so a failure leaves no half file.
+fn save(path: &Path, data: &[u8], no_clobber: bool) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".{}.part", std::process::id()));
+    let partial = path.with_file_name(name);
+    let result = std::fs::write(&partial, data).and_then(|()| {
+        if no_clobber {
+            // A link fails when the name is taken, where a rename would replace.
+            std::fs::hard_link(&partial, path).or_else(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => Err(e),
+                _ => std::fs::rename(&partial, path),
+            })
+        } else {
+            std::fs::rename(&partial, path)
+        }
+    });
+    let _ = std::fs::remove_file(&partial);
+    result
+}
+
+fn json_string(out: &mut String, text: &str) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn json_line(job: &Job, outcome: &Outcome) -> String {
+    let mut out = String::from("{\"input\":");
+    json_string(&mut out, &job.input.to_string_lossy());
+    out.push_str(",\"output\":");
+    json_string(&mut out, &job.output.to_string_lossy());
+    let _ = write!(out, ",\"format\":\"{}\",\"seconds\":{:.3}", job.format.extension(), outcome.seconds);
+    match &outcome.result {
+        Ok(warnings) => {
+            out.push_str(",\"ok\":true,\"warnings\":[");
+            for (i, warning) in warnings.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                json_string(&mut out, warning);
+            }
+            out.push(']');
+        }
+        Err(Problem(kind, message)) => {
+            let _ = write!(
+                out,
+                ",\"ok\":false,\"error\":{{\"exitCode\":{},\"code\":\"{}\",\"message\":",
+                *kind as u8,
+                kind.code()
+            );
+            json_string(&mut out, message);
+            out.push('}');
+        }
+    }
+    out.push('}');
+    out
+}
+
+fn run(arguments: &Arguments) -> Result<ExitCode, Problem> {
+    let jobs = plan(arguments)?;
+    if jobs.is_empty() {
+        return Err(Problem(Failure::Input, "no book found to convert".into()));
+    }
+    let streams = jobs.iter().filter(|j| j.output.as_os_str() == "-").count();
+    if streams > 0 && (jobs.len() > 1 || arguments.json) {
+        return usage("standard output takes one book, without --json");
+    }
+    let threads = arguments
+        .threads
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(8)));
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build_global()
+        .map_err(|e| Problem(Failure::Convert, e.to_string()))?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let timestamp = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|t| t.parse().ok()).unwrap_or(now);
+
+    let started = Instant::now();
+    let many = jobs.len() > 1;
+    let report = |job: &Job, outcome: &Outcome| {
+        if arguments.json {
+            let line = json_line(job, outcome);
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{line}");
+            return;
+        }
+        let name = job.input.display();
+        match &outcome.result {
+            Ok(warnings) if !arguments.quiet => {
+                if many {
+                    eprintln!("ok      {name} ({:.2} s)", outcome.seconds);
+                }
+                for warning in warnings {
+                    eprintln!("warning: {}{warning}", if many { format!("{name}: ") } else { String::new() });
+                }
+            }
+            Ok(_) => {}
+            Err(Problem(_, message)) if many => eprintln!("failed  {name}: {message}"),
+            Err(Problem(_, message)) => eprintln!("error: {message}"),
+        }
+    };
+    // Books side by side; each one also uses the threads that are free.
+    let outcomes: Vec<Option<Failure>> = jobs
+        .par_iter()
+        .with_max_len(1)
+        .map(|job| {
+            let outcome = convert_one(job, arguments, timestamp);
+            report(job, &outcome);
+            outcome.result.err().map(|p| p.0)
+        })
+        .collect();
+    let failed: Vec<Failure> = outcomes.into_iter().flatten().collect();
+    if many && !arguments.json && !arguments.quiet {
+        let done = jobs.len() - failed.len();
+        let failures = if failed.is_empty() { String::new() } else { format!(", {} failed", failed.len()) };
+        let tty = std::io::stderr().is_terminal();
+        let summary = format!("{done} converted{failures} in {:.2} s", started.elapsed().as_secs_f64());
+        eprintln!("{}", if tty { format!("\x1b[1m{summary}\x1b[0m") } else { summary });
+    }
+    Ok(match failed[..] {
+        [] => ExitCode::SUCCESS,
+        [only] if !many => ExitCode::from(only as u8),
+        _ => ExitCode::from(Failure::Convert as u8),
+    })
+}
+
 fn main() -> ExitCode {
-    let fail = |e: Box<dyn Error>, code: u8| {
-        eprintln!("error: {e}");
-        ExitCode::from(code)
+    let fail = |Problem(kind, message): Problem| {
+        eprintln!("error: {message}");
+        ExitCode::from(kind as u8)
     };
     match arguments() {
         Ok(None) => ExitCode::SUCCESS,
-        Ok(Some(arguments)) => run(&arguments).map_or_else(|e| fail(e, 1), |()| ExitCode::SUCCESS),
-        Err(e) => fail(e, 2),
+        Ok(Some(arguments)) => run(&arguments).unwrap_or_else(fail),
+        Err(problem) => fail(problem),
     }
 }
 
@@ -197,20 +521,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_page_sizes() {
-        assert_eq!(page("A5"), Some((419.53, 595.28)));
-        assert_eq!(page("6x9in"), Some((432.0, 648.0)));
-        assert_eq!(page("432ptx9in"), Some((432.0, 648.0)));
-        assert_eq!(page("0x9in"), None);
-        assert_eq!(page("6x9"), None);
-        assert_eq!(page("big"), None);
+    fn outputs_go_next_to_inputs_or_into_the_folder() {
+        let epub = Path::new("books/a/b.pdf");
+        assert_eq!(target(epub, None, None, Format::Epub), PathBuf::from("books/a/b.epub"));
+        assert_eq!(target(epub, None, Some(Path::new("out")), Format::Azw3), PathBuf::from("out/b.azw3"));
+        let inside = Path::new("a/b.pdf");
+        assert_eq!(
+            target(epub, Some(inside), Some(Path::new("out")), Format::Epub),
+            PathBuf::from("out/a/b.epub")
+        );
     }
 
     #[test]
-    fn reads_margins() {
-        assert_eq!(margins("1in"), Some([72.0; 4]));
-        assert_eq!(margins("1in,2in,3in,4in"), Some([72.0, 144.0, 216.0, 288.0]));
-        assert_eq!(margins("1in,2in"), None);
-        assert_eq!(margins("-3mm"), None);
+    fn writes_json_strings() {
+        let mut out = String::new();
+        json_string(&mut out, "a \"b\"\n\u{1}é");
+        assert_eq!(out, r#""a \"b\"\n\u0001é""#);
+    }
+
+    #[test]
+    fn help_lists_every_choice() {
+        let help = help();
+        assert!(CHOICES.iter().all(|c| help.contains(&format!("--{} ", c.name))));
+        assert!(help.lines().all(|l| l.chars().count() <= 80), "{help}");
     }
 }

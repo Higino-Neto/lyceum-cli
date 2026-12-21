@@ -11,10 +11,11 @@
 //! - stylesheets refer to files that exist, relative to themselves;
 //! - ids are unique within a chapter;
 //! - paths are unique even for file systems that ignore case.
+mod cover;
 mod dom;
 mod language;
 mod links;
-mod metadata;
+pub(crate) mod metadata;
 
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};

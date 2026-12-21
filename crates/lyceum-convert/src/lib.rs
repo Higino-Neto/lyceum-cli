@@ -24,6 +24,7 @@ mod images;
 mod kf8;
 mod layout;
 mod markup;
+mod options;
 mod pdf;
 mod report;
 mod util;
@@ -32,37 +33,8 @@ pub use book::Book;
 pub use error::Error;
 pub use format::Format;
 pub use layout::Paper;
+pub use options::{BadChoice, Choice, Options, Profile, CHOICES};
 pub use report::Warning;
-
-use std::sync::Arc;
-
-/// How to write a book.
-#[derive(Clone, Debug, Default)]
-#[non_exhaustive]
-pub struct Options {
-    /// Seconds since 1970 to record as the date of the file. The default, 0,
-    /// makes the same input always give the same bytes.
-    pub timestamp: u64,
-    /// Title for a book that states none; the name of its file, for example.
-    pub title: Option<String>,
-    /// Facts that replace those of the book: name and value, in order. The
-    /// names are those of [`set`](book::Metadata::set); others are ignored.
-    pub metadata: Vec<(String, String)>,
-    /// Pages of the printed edition, for the page numbers of a Kindle. Used when
-    /// the book does not mark its pages itself; without it they are estimated.
-    pub page_count: Option<u32>,
-    /// The page of a PDF.
-    pub paper: Paper,
-    /// Font files to look in for letters that neither the book nor the fonts
-    /// that come with this library have.
-    pub fonts: Vec<Arc<Vec<u8>>>,
-}
-
-impl Options {
-    pub fn with_timestamp(timestamp: u64) -> Self {
-        Options { timestamp, ..Options::default() }
-    }
-}
 
 /// A finished file.
 #[derive(Debug, Default)]
@@ -94,6 +66,10 @@ pub fn convert(data: &[u8], to: Format, options: &Options) -> Result<Conversion,
     for (field, value) in &options.metadata {
         book.metadata.set(field, value);
     }
+    if let Some(cover) = &options.cover {
+        book.set_cover(cover, &mut warnings);
+    }
+    book.fit_pictures(options.profile, options.grey);
     let mut conversion = write(&book, to, options)?;
     warnings.append(&mut conversion.warnings);
     Ok(Conversion { warnings, ..conversion })

@@ -132,7 +132,7 @@ impl Metadata {
     }
 }
 
-const FIELDS: [&str; 14] = [
+pub(crate) const FIELDS: [&str; 14] = [
     "title",
     "title-sort",
     "author",
