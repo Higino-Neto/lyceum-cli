@@ -70,6 +70,9 @@ pub fn convert(data: &[u8], to: Format, options: &Options) -> Result<Conversion,
         book.set_cover(cover, &mut warnings);
     }
     book.fit_pictures(options.profile, options.grey);
+    if to != Format::Pdf {
+        book.restructure(book::LARGEST_CHAPTER, book::Contents::Own);
+    }
     let mut conversion = write(&book, to, options)?;
     warnings.append(&mut conversion.warnings);
     Ok(Conversion { warnings, ..conversion })

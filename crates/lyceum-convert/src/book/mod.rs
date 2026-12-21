@@ -16,9 +16,11 @@ mod dom;
 mod language;
 mod links;
 pub(crate) mod metadata;
+mod split;
 
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
+pub(crate) use split::{Contents, LARGEST_CHAPTER};
 pub use metadata::{Contributor, Direction, Identifier, Metadata, Series};
 
 /// A whole book in memory.
@@ -51,6 +53,7 @@ pub struct Chapter {
     pub document: Document,
 }
 
+#[derive(Clone)]
 pub enum Style {
     /// Path of a stylesheet in the resources.
     File(String),
