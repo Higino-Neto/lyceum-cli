@@ -5,7 +5,7 @@ use crate::images;
 use crate::layout::fonts::Fonts;
 use crate::layout::galley::{Draw, Item, Part, Run};
 use crate::layout::shape::Shaper;
-use crate::layout::style::{Capitals, Color, Inherited, Line, Style};
+use crate::layout::style::{Capitals, Color, Line, Style};
 use crate::layout::tree::{Role, Source};
 use crate::layout::{Paper, Setting, Sheet};
 use crate::util::path;
@@ -66,6 +66,7 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
         blank: 0,
         places: &places,
         tree: Vec::new(),
+        running: Running::new(book, options, &places, sheets.iter().map(Sheet::count).sum()),
     };
     let mut document = Document::new();
     let mut number = 0;
@@ -151,11 +152,15 @@ impl Places {
         places
     }
 
-    fn find(&self, href: &str) -> Option<XyzDestination> {
+    fn locate(&self, href: &str) -> Option<(usize, f32)> {
         let (file, id) = split_reference(href)?;
         let exact = self.ids.get(&(file.to_owned(), id.into()));
-        let (page, y) = exact.or_else(|| self.starts.get(file))?;
-        Some(XyzDestination::new(*page, Point::from_xy(0.0, *y)))
+        exact.or_else(|| self.starts.get(file)).copied()
+    }
+
+    fn find(&self, href: &str) -> Option<XyzDestination> {
+        let (page, y) = self.locate(href)?;
+        Some(XyzDestination::new(page, Point::from_xy(0.0, y)))
     }
 }
 
@@ -193,6 +198,55 @@ struct Painter<'a> {
     blank: usize,
     places: &'a Places,
     tree: Vec<Node>,
+    running: Running,
+}
+
+/// The lines at the head and foot of the pages.
+struct Running {
+    header: String,
+    footer: String,
+    title: String,
+    author: String,
+    /// The first page of each section, with its title, in order.
+    sections: Vec<(usize, String)>,
+    pages: usize,
+}
+
+impl Running {
+    fn new(book: &Book, options: &Options, places: &Places, pages: usize) -> Running {
+        let mut sections: Vec<(usize, String)> = book
+            .toc
+            .iter()
+            .filter(|e| e.level <= 2)
+            .filter_map(|e| Some((places.locate(&e.href)?.0, e.title.clone())))
+            .collect();
+        sections.sort_by_key(|s| s.0);
+        Running {
+            header: options.header.clone().unwrap_or_default(),
+            footer: options.footer.clone().unwrap_or_else(|| "{page}".into()),
+            title: book.metadata.title.clone(),
+            author: book.metadata.authors().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "),
+            sections,
+            pages,
+        }
+    }
+
+    /// A line for the page numbered `number` from 1.
+    fn fill(&self, template: &str, number: usize) -> String {
+        if !template.contains('{') {
+            return template.to_owned();
+        }
+        let at = self.sections.partition_point(|s| s.0 < number);
+        let section = at.checked_sub(1).map_or("", |i| self.sections[i].1.as_str());
+        template
+            .replace("{title}", &self.title)
+            .replace("{author}", &self.author)
+            .replace("{section}", section)
+            .replace("{pages}", &self.pages.to_string())
+            .replace("{page}", &number.to_string())
+            .trim()
+            .to_owned()
+    }
 }
 
 /// What an element holds, in reading order.
@@ -356,23 +410,51 @@ impl Painter<'_> {
         Ok(())
     }
 
-    /// The number at the foot of a page.
+    /// The lines at the head and foot of a page.
     fn folio(&mut self, surface: &mut Surface, number: usize) {
+        let header = self.running.fill(&self.running.header, number);
+        let footer = self.running.fill(&self.running.footer, number);
+        let paper = *self.paper;
         let mut style = Style::default().inherited;
-        style.size = (0.85 * self.paper.font_size).max(5.0);
-        let choice = self.shaper.choices(&style)[0];
-        let text = number.to_string();
-        let shape = self.shaper.shape(&text, choice.font, false, Capitals::Normal, true);
-        let run = Run { font: choice, size: style.size, color: FOLIO, text, glyphs: shape.glyphs.clone() };
-        let x = (self.paper.width - shape.width * style.size) / 2.0;
-        let base = self.paper.height - 0.5 * self.paper.margins[2] + 0.35 * style.size;
-        if self.paper.margins[2] < 1.6 * style.size {
-            return;
+        style.size = (0.85 * paper.font_size).max(5.0);
+        let lines = [
+            (header, 0.5 * paper.margins[0] + 0.35 * style.size, paper.margins[0], ArtifactType::Header),
+            (
+                footer,
+                paper.height - 0.5 * paper.margins[2] + 0.35 * style.size,
+                paper.margins[2],
+                ArtifactType::Footer,
+            ),
+        ];
+        for (text, base, room, kind) in lines {
+            if text.is_empty() || room < 1.6 * style.size {
+                continue;
+            }
+            let choices = self.shaper.choices(&style).to_vec();
+            let mut parts = Vec::new();
+            self.shaper.split(&text, &choices, |from, to, choice| parts.push((from, to, choice)));
+            let shaped: Vec<_> = parts
+                .into_iter()
+                .map(|(from, to, font)| {
+                    let shape = self.shaper.shape(&text[from..to], font.font, false, Capitals::Normal, true);
+                    (font, text[from..to].to_owned(), shape)
+                })
+                .collect();
+            let width: f32 = shaped.iter().map(|s| s.2.width * style.size).sum();
+            // A line wider than the text is cut down to it.
+            let room = paper.width - paper.margins[1] - paper.margins[3];
+            let scale = if width > room { room / width } else { 1.0 };
+            let mut x = (paper.width - width * scale) / 2.0;
+            let kind = if text.chars().all(|c| c.is_ascii_digit()) { ArtifactType::PageNumber } else { kind };
+            surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(kind)));
+            for (font, text, shape) in shaped {
+                let size = style.size * scale;
+                let run = Run { font, size, color: FOLIO, text, glyphs: shape.glyphs.clone() };
+                self.run(surface, &run, x, base, 1.0);
+                x += shape.width * size;
+            }
+            surface.end_tagged();
         }
-        surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::PageNumber)));
-        self.run(surface, &run, x, base, 1.0);
-        surface.end_tagged();
-        let _: &Inherited = &style;
     }
 
     fn item(

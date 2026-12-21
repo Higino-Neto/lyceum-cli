@@ -46,6 +46,11 @@ pub struct Options {
     /// Elements that are titles of the contents, and before which a chapter
     /// starts.
     pub titles: crate::book::Titles,
+    /// Lines at the head and foot of each page of a PDF: text with
+    /// `{title}`, `{author}`, `{section}`, `{page}` and `{pages}`. `None`
+    /// leaves the default: nothing at the head, the number at the foot.
+    pub header: Option<String>,
+    pub footer: Option<String>,
 }
 
 /// A device, as far as a book needs to know it.
@@ -203,6 +208,19 @@ pub const CHOICES: &[Choice] = &[
          like 6x9in (default: a5)",
         &[Format::Pdf],
     ),
+    only(
+        "header",
+        "TEXT",
+        "Line at the head of each page, with {title}, {author}, {section}, {page} and {pages} \
+         (default: none)",
+        &[Format::Pdf],
+    ),
+    only(
+        "footer",
+        "TEXT",
+        "Line at the foot of each page, as for --header (default: {page})",
+        &[Format::Pdf],
+    ),
     only("font-size", "N", "Size of the main text in points (default: 10.5)", &[Format::Pdf]),
     only(
         "margin",
@@ -274,6 +292,8 @@ impl Options {
                     .collect();
             }
             "extra-css" => self.appearance.extra = value.to_owned(),
+            "header" => self.header = Some(value.to_owned()),
+            "footer" => self.footer = Some(value.to_owned()),
             "toc-1" | "toc-2" | "toc-3" => {
                 let level = usize::from(name.as_bytes()[4] - b'0');
                 if self.titles.set_level(level, value).is_none() {
