@@ -29,6 +29,7 @@ mod kf8;
 mod layout;
 mod markup;
 mod mobi;
+mod odt;
 mod options;
 mod pdf;
 mod report;

@@ -4,6 +4,7 @@
 //! "a)").
 use super::styles::ParaProps;
 use super::xml::Xml;
+use crate::util::numbers::{letters, roman};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Clone, Default)]
@@ -137,8 +138,8 @@ fn bullet(text: &str) -> String {
 
 fn format_number(value: u32, format: &str) -> String {
     match format {
-        "lowerLetter" => letters(value, b'a'),
-        "upperLetter" => letters(value, b'A'),
+        "lowerLetter" => letters(value, false),
+        "upperLetter" => letters(value, true),
         "lowerRoman" => roman(value).to_lowercase(),
         "upperRoman" => roman(value),
         "decimalZero" => format!("{value:02}"),
@@ -147,49 +148,12 @@ fn format_number(value: u32, format: &str) -> String {
     }
 }
 
-/// a, b, ... z, aa, bb, as Word counts.
-fn letters(value: u32, first: u8) -> String {
-    if value == 0 {
-        return String::new();
-    }
-    let letter = (first + ((value - 1) % 26) as u8) as char;
-    std::iter::repeat_n(letter, ((value - 1) / 26 + 1) as usize).collect()
-}
-
-fn roman(mut value: u32) -> String {
-    const NUMERALS: [(u32, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut out = String::new();
-    for (amount, numeral) in NUMERALS {
-        while value >= amount {
-            out.push_str(numeral);
-            value -= amount;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn writes_numbers_as_word_does() {
-        assert_eq!(letters(28, b'a'), "bb");
-        assert_eq!(roman(1994), "MCMXCIV");
         assert_eq!(format_number(3, "lowerRoman"), "iii");
         assert_eq!(bullet("\u{F0B7}"), "•");
     }

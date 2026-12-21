@@ -57,32 +57,6 @@ pub(super) fn resolve(folder: &str, target: &str) -> String {
     parts.join("/")
 }
 
-pub(super) fn numbering_roman(value: u32) -> String {
-    const NUMERALS: [(u32, &str); 13] = [
-        (1000, "m"),
-        (900, "cm"),
-        (500, "d"),
-        (400, "cd"),
-        (100, "c"),
-        (90, "xc"),
-        (50, "l"),
-        (40, "xl"),
-        (10, "x"),
-        (9, "ix"),
-        (5, "v"),
-        (4, "iv"),
-        (1, "i"),
-    ];
-    let (mut value, mut out) = (value, String::new());
-    for (amount, numeral) in NUMERALS {
-        while value >= amount {
-            out.push_str(numeral);
-            value -= amount;
-        }
-    }
-    out
-}
-
 fn folder_of(path: &str) -> String {
     path.rsplit_once('/').map_or(String::new(), |(f, _)| f.to_owned())
 }

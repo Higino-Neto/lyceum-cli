@@ -30,7 +30,7 @@ impl Notes {
             self.footnotes.to_string()
         } else {
             self.endnotes += 1;
-            super::numbering_roman(self.endnotes)
+            crate::util::numbers::roman(self.endnotes).to_lowercase()
         };
         self.seen.insert((kind, id.to_owned()), number.clone());
         self.order.push((kind, id.to_owned(), number.clone()));

@@ -6,7 +6,7 @@ use crate::book::Book;
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::zip::Archive;
-use crate::{comic, docx, epub, fb2, html, kf8, mobi, pdf, text, Conversion, Options};
+use crate::{comic, docx, epub, fb2, html, kf8, mobi, odt, pdf, text, Conversion, Options};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,10 +31,12 @@ pub enum Format {
     Cbz,
     /// A Word document.
     Docx,
+    /// An OpenDocument text.
+    Odt,
 }
 
 impl Format {
-    pub const ALL: [Format; 11] = [
+    pub const ALL: [Format; 12] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -46,6 +48,7 @@ impl Format {
         Format::Fb2,
         Format::Cbz,
         Format::Docx,
+        Format::Odt,
     ];
 
     /// File extension, without the dot.
@@ -61,6 +64,7 @@ impl Format {
             Format::Mobi => &["mobi", "azw", "prc", "pdb"],
             Format::Cbz => &["cbz"],
             Format::Docx => &["docx", "docm", "dotx"],
+            Format::Odt => &["odt", "ott"],
             Format::Pdf => &["pdf"],
             Format::Html => &["html", "htm", "xhtml", "htmlz"],
             Format::Txt => &["txt", "text"],
@@ -137,6 +141,9 @@ fn zipped(archive: &Archive) -> Option<Format> {
     if archive.find("META-INF/container.xml").is_some() {
         return Some(Format::Epub);
     }
+    if odt::is_odt(archive) {
+        return Some(Format::Odt);
+    }
     let names: Vec<String> = archive.names().map(str::to_ascii_lowercase).collect();
     if names.iter().any(|n| n.ends_with(".fb2")) {
         return Some(Format::Fb2);
@@ -168,6 +175,7 @@ impl fmt::Display for Format {
             Format::Mobi => "MOBI",
             Format::Cbz => "CBZ",
             Format::Docx => "DOCX",
+            Format::Odt => "ODT",
         })
     }
 }
@@ -185,6 +193,7 @@ pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> 
         Format::Azw3 | Format::Mobi => mobi::read(data, warnings),
         Format::Cbz => comic::read(data, warnings),
         Format::Docx => docx::read(data, warnings),
+        Format::Odt => odt::read(data, warnings),
     }
 }
 
