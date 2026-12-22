@@ -7,7 +7,7 @@
 mod chapter;
 mod contents;
 mod css;
-mod header;
+pub(crate) mod header;
 mod index;
 mod layout;
 pub(crate) mod mobi6;
@@ -126,7 +126,7 @@ pub(crate) fn write(book: &Book, options: &Options, out: &mut dyn std::io::Write
     records.extend(resources.records.iter().map(Piece::File));
     records.extend([&flow_map[..], DATP, FLIS, &layout_notes, END].map(Piece::Bytes));
     let (name, id) = (header::file_name(metadata), header::book_id(metadata));
-    header::database(&name, id, options.timestamp, &records, out)?;
+    header::database(b"BOOKMOBI", &name, id, options.timestamp, &records, out)?;
     let mut sidecars = Vec::new();
     if !pages.is_empty() {
         sidecars.push(("apnx", pages::apnx(&pages, &header::asin(metadata), &name, id)));

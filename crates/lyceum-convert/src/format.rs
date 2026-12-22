@@ -349,7 +349,7 @@ impl Format {
                 | Format::Cbz
                 | Format::Oeb
                 | Format::Txtz
-        )
+        ) || self.is_old() && cfg!(feature = "old-formats")
     }
 }
 
@@ -529,6 +529,8 @@ pub(crate) fn write(
             let file = Packed::deflated(format!("{}.fb2", file_stem(book)), fb2::write::write(book));
             zip::write(&[file], out)?;
         }
+        #[cfg(feature = "old-formats")]
+        old if old.is_old() => crate::old::write(old, book, time, out)?,
         _ => return Err(Error::Unsupported { format, writing: true }),
     }
     Ok(Finished::default())

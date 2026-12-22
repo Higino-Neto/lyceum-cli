@@ -11,7 +11,7 @@ publish.workspace = true
 [features]
 default = ["system-fonts", "old-formats"]
 # Books of devices no longer made: LIT, LRF, PDB, PML, RB, SNB and TCR.
-old-formats = ["dep:bzip2"]
+old-formats = ["dep:bzip2", "dep:color_quant"]
 # SVG pictures with text are drawn with the fonts of the machine.
 system-fonts = ["resvg/system-fonts"]
 
@@ -19,6 +19,7 @@ system-fonts = ["resvg/system-fonts"]
 brotli-decompressor = "6.4.2"
 bzip2 = { version = "0.6", optional = true }
 chardetng = "0.1"
+color_quant = { version = "1.1", optional = true }
 crc32fast = "1"
 djvu-rs = { version = "=1.0.0-rc.3", default-features = false, features = ["pdf", "parallel"] }
 encoding_rs = "0.8"

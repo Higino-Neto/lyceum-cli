@@ -1,5 +1,6 @@
 //! Formats of devices and programs no longer made. Most books in them are
 //! older than EPUB, and nothing else opens them.
+mod lines;
 mod lit;
 mod lrf;
 mod palm;
@@ -22,6 +23,7 @@ pub(crate) fn detect(data: &[u8]) -> Option<Format> {
         _ if data.starts_with(lrf::MAGIC) => Format::Lrf,
         _ if data.starts_with(lit::MAGIC) => Format::Lit,
         _ if palm::is_palm_text(data) => Format::Pdb,
+        _ if data.starts_with(b"\\vTITLE=\"") => Format::Pml,
         _ => return None,
     })
 }
@@ -57,6 +59,26 @@ pub(crate) fn read(format: Format, input: &Input, warnings: &mut Vec<Warning>) -
             }
             pml::read(&text, None, pictures, warnings)
         }
+    }
+}
+
+pub(crate) fn write(
+    format: Format,
+    book: &Book,
+    timestamp: u64,
+    out: &mut dyn std::io::Write,
+) -> Result<(), Error> {
+    match format {
+        Format::Tcr => {
+            let text = crate::text::write::write(book, crate::text::write::Flavour::Plain);
+            out.write_all(&tcr::pack(&text)).map_err(Error::output)
+        }
+        Format::Pdb => pml::write::ereader(book, timestamp, out),
+        Format::Pml | Format::Pmlz => pml::write::write(book, format == Format::Pmlz, out),
+        Format::Rb => rocket::write::write(book, out),
+        Format::Snb => snb::write::write(book, out),
+        Format::Lrf => lrf::write::write(book, timestamp, out),
+        _ => Err(Error::Unsupported { format, writing: true }),
     }
 }
 

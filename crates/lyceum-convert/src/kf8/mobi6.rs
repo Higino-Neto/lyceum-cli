@@ -41,7 +41,21 @@ struct Writer<'m> {
     text_at: Option<usize>,
 }
 
-impl Writer<'_> {
+impl<'m> Writer<'m> {
+    fn new(made: &'m Made) -> Self {
+        Writer {
+            made,
+            out: Vec::with_capacity(1 << 20),
+            places: FxHashMap::default(),
+            blanks: Vec::new(),
+            counts: made.lists.iter().map(|l| l.1.unwrap_or(1)).collect(),
+            notes: Vec::new(),
+            contents: Vec::new(),
+            contents_at: None,
+            text_at: None,
+        }
+    }
+
     fn raw(&mut self, markup: &str) {
         self.out.extend_from_slice(markup.as_bytes());
     }
@@ -432,19 +446,22 @@ fn records(text: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     starts.into_par_iter().map_init(Compressor::new, pack).collect()
 }
 
+/// The book as old HTML, for others that read little more: the text, and each
+/// place in it with the place it leads to. There the address is `filepos=`
+/// and ten digits.
+#[cfg(feature = "old-formats")]
+pub(crate) fn markup(made: &Made) -> (Vec<u8>, Vec<(usize, Option<usize>)>) {
+    let mut writer = Writer::new(made);
+    writer.blocks(&made.blocks);
+    writer.notes();
+    let Writer { out, places, blanks, .. } = writer;
+    let blanks = blanks.into_iter().map(|(at, to)| (at, places.get(&to).copied())).collect();
+    (out, blanks)
+}
+
 pub(crate) fn write(book: &Book, timestamp: u64, out: &mut dyn std::io::Write) -> Result<(), Error> {
     let made = crate::docx::write::made(book);
-    let mut writer = Writer {
-        made: &made,
-        out: Vec::with_capacity(1 << 20),
-        places: FxHashMap::default(),
-        blanks: Vec::new(),
-        counts: made.lists.iter().map(|l| l.1.unwrap_or(1)).collect(),
-        notes: Vec::new(),
-        contents: Vec::new(),
-        contents_at: None,
-        text_at: None,
-    };
+    let mut writer = Writer::new(&made);
     // The guide is at the head, with blanks of the same width.
     writer.raw("<html><head><guide>");
     let guide = writer.out.len();
@@ -571,5 +588,12 @@ pub(crate) fn write(book: &Book, timestamp: u64, out: &mut dyn std::io::Write) -
     all.extend(text_records.iter().chain(&padding).chain(&index).map(|r| Record::Bytes(r)));
     all.extend(pictures.iter().map(Record::File));
     all.extend([FLIS, &notes[..], END].map(Record::Bytes));
-    header::database(&header::file_name(metadata), header::book_id(metadata), timestamp, &all, out)
+    header::database(
+        b"BOOKMOBI",
+        &header::file_name(metadata),
+        header::book_id(metadata),
+        timestamp,
+        &all,
+        out,
+    )
 }

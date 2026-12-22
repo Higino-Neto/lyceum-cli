@@ -1,5 +1,7 @@
 //! PML, the markup of eReader: marks that begin with a backslash, most of
 //! them the same to open and to close.
+pub(super) mod write;
+
 use crate::book::build::{escape, escape_attribute, page};
 use crate::book::pack::Pages;
 use crate::book::Book;

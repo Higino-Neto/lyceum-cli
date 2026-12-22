@@ -41,7 +41,7 @@ pub(super) fn asin(metadata: &Metadata) -> String {
     known.map_or_else(|| format!("{:08x}", book_id(metadata)), str::to_owned)
 }
 
-pub(super) fn book_id(metadata: &Metadata) -> u32 {
+pub(crate) fn book_id(metadata: &Metadata) -> u32 {
     let authors: Vec<&str> = metadata.authors().map(|a| a.name.as_str()).collect();
     id_of(&format!("{}\0{}", metadata.title, authors.join("\0")))
 }
@@ -229,7 +229,7 @@ pub(super) fn title(metadata: &Metadata) -> &str {
 }
 
 /// The short name inside the file.
-pub(super) fn file_name(metadata: &Metadata) -> String {
+pub(crate) fn file_name(metadata: &Metadata) -> String {
     let mut name: String = title(metadata).chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     while name.len() > 31 {
         name.pop();
@@ -238,7 +238,7 @@ pub(super) fn file_name(metadata: &Metadata) -> String {
 }
 
 /// A record: bytes at hand, or a file of the book, taken out when its turn comes.
-pub(super) enum Piece<'a> {
+pub(crate) enum Piece<'a> {
     Bytes(&'a [u8]),
     File(&'a Blob),
 }
@@ -253,7 +253,8 @@ impl Piece<'_> {
 }
 
 /// Puts the records in a Palm database.
-pub(super) fn database(
+pub(crate) fn database(
+    kind: &[u8; 8],
     name: &str,
     id: u32,
     timestamp: u64,
@@ -273,7 +274,7 @@ pub(super) fn database(
     let date = (timestamp + EPOCH) as u32;
     put(&mut out, 36, date);
     put(&mut out, 40, date);
-    out[60..68].copy_from_slice(b"BOOKMOBI");
+    out[60..68].copy_from_slice(kind);
     put(&mut out, 68, id);
     out[76..78].copy_from_slice(&count.to_be_bytes());
     let mut at = start;

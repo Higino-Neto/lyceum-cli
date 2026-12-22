@@ -402,3 +402,43 @@ mod tests {
         }
     }
 }
+
+/// A PNG of few colours for old devices, made smaller until it takes no
+/// more than `bytes`.
+#[cfg(feature = "old-formats")]
+pub(crate) fn palette_png(data: &[u8], edge: u32, bytes: usize) -> Result<Vec<u8>, Unreadable> {
+    let format = image::guess_format(data).map_err(|_| Unreadable)?;
+    if format == ImageFormat::Png && data.len() <= bytes {
+        let size = dimensions(data, "image/png").ok_or(Unreadable)?;
+        if size.0.max(size.1) <= edge as f32 {
+            return Ok(data.to_vec());
+        }
+    }
+    let mut picture = shrink(decode(data, format)?, edge, edge);
+    loop {
+        let mut pixels = picture.to_rgba8();
+        // What is transparent shows the white of the page.
+        for pixel in pixels.pixels_mut() {
+            let a = u32::from(pixel[3]);
+            for n in 0..3 {
+                pixel[n] = ((u32::from(pixel[n]) * a + 255 * (255 - a) + 127) / 255) as u8;
+            }
+            pixel[3] = 255;
+        }
+        let colors = color_quant::NeuQuant::new(10, 256, pixels.as_raw());
+        let indexes: Vec<u8> = pixels.pixels().map(|p| colors.index_of(&p.0) as u8).collect();
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, pixels.width(), pixels.height());
+        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_palette(colors.color_map_rgb());
+        encoder.set_compression(png::Compression::High);
+        let written = encoder.write_header().and_then(|mut w| w.write_image_data(&indexes));
+        written.map_err(|_| Unreadable)?;
+        if out.len() <= bytes || pixels.width().max(pixels.height()) < 32 {
+            return Ok(out);
+        }
+        let (width, height) = (picture.width() * 4 / 5, picture.height() * 4 / 5);
+        picture = shrink(picture, width.max(1), height.max(1));
+    }
+}

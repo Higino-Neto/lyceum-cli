@@ -1,4 +1,6 @@
 //! SNB, of the Shanda Bambook: chapters of plain paragraphs and pictures.
+pub(super) mod write;
+
 use super::{inflate, u32_at};
 use crate::book::build::{escape, page};
 use crate::book::pack::Pages;

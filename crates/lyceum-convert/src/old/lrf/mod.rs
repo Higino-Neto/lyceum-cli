@@ -1,5 +1,7 @@
 //! LRF, Sony's before EPUB: numbered objects made of tags. Pages hold
 //! blocks, blocks hold text and pictures, and buttons lead to places.
+pub(super) mod write;
+
 use super::{inflate, u16_of, u32_of};
 use crate::book::build::{escape, page};
 use crate::book::pack::Pages;
@@ -33,9 +35,9 @@ fn size(tag: u8) -> Size {
     Size::Fixed(match tag {
         0x0b | 0x16 | 0x55 | 0x56 | 0x59 | 0x5a | 0x5d | 0x6d | 0xcc => return Size::Text,
         0x5c => return Size::List,
-        0x02..=0x04 | 0x07..=0x0a | 0x13 | 0x14 | 0x17 | 0x18 | 0x2c | 0x2d | 0x34 | 0x37 | 0x44 | 0x45 => 4,
+        0x02..=0x04 | 0x07..=0x0a | 0x17 | 0x18 | 0x2d | 0x34 | 0x37 | 0x44 | 0x45 => 4,
         0x4b | 0x4c | 0x53 | 0x5b | 0x78 | 0x7b | 0x7c | 0xa1 | 0xa7 | 0xd8 | 0xf2 | 0xf3 | 0xf8 => 4,
-        0x0e | 0x11 | 0x12 | 0x15 | 0x19..=0x1e | 0x21..=0x28 | 0x2a | 0x2b | 0x2e | 0x31..=0x33 => 2,
+        0x0e | 0x11..=0x15 | 0x19..=0x1e | 0x21..=0x28 | 0x2a..=0x2c | 0x2e | 0x31..=0x33 => 2,
         0x35 | 0x36 | 0x38..=0x3a | 0x3c..=0x3e | 0x41 | 0x42 | 0x46..=0x48 | 0x51 | 0x52 | 0x54 => 2,
         0x57 | 0x58 | 0x5e | 0x61 | 0x75..=0x77 | 0x79 | 0x7a | 0xc3 | 0xc5 | 0xc6 | 0xc8 | 0xca => 2,
         0xd4 | 0xda..=0xdd | 0xf1 | 0xf4..=0xf7 => 2,
@@ -125,6 +127,8 @@ struct Reader<'a> {
     wanted: FxHashSet<usize>,
     titles: FxHashSet<usize>,
     homes: FxHashMap<usize, usize>,
+    /// The first text of each block a button leads to.
+    firsts: FxHashMap<usize, usize>,
     pictures: Vec<(usize, String)>,
     out: String,
 }
@@ -297,6 +301,7 @@ impl<'a> Reader<'a> {
                         0xc1 => ("<u>".into(), "</u>"),
                         _ => {
                             let to = u32_of(data, 0).and_then(|button| self.leads(button));
+                            let to = to.map(|t| *self.firsts.get(&t).unwrap_or(&t));
                             match to.and_then(|t| Some((t, self.homes.get(&t)?))) {
                                 Some((to, home)) => (format!("<a href=\"{}#o{to}\">", place(*home)), "</a>"),
                                 None => ("<span>".into(), "</span>"),
@@ -385,6 +390,7 @@ pub(super) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
         wanted: FxHashSet::default(),
         titles: FxHashSet::default(),
         homes: FxHashMap::default(),
+        firsts: FxHashMap::default(),
         pictures: Vec::new(),
         out: String::new(),
     };
@@ -463,7 +469,12 @@ pub(super) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
     r.titles.extend(contents.iter().map(|c| c.1));
     r.wanted.extend(contents.iter().map(|c| c.1));
     for button in of(&r, BUTTON) {
-        r.wanted.extend(r.leads(button));
+        let Some(to) = r.leads(button) else { continue };
+        let mut own = Vec::new();
+        r.parts(to, 0, &mut own);
+        let first = own.first().map_or(to, |f| *f);
+        r.firsts.insert(to, first);
+        r.wanted.insert(first);
     }
 
     // The size most letters have.

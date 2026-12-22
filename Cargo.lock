@@ -950,6 +950,7 @@ dependencies = [
  "brotli-decompressor 6.4.2",
  "bzip2",
  "chardetng",
+ "color_quant",
  "crc32fast",
  "djvu-rs",
  "encoding_rs",

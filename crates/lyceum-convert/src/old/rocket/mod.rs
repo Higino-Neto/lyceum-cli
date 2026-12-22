@@ -1,4 +1,6 @@
 //! RB, of the Rocket eBook: web pages and pictures, packed in pieces of 4 KB.
+pub(super) mod write;
+
 use super::{inflate, u32_of};
 use crate::book::pack::Pages;
 use crate::book::Book;
