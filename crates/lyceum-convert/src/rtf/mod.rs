@@ -1,6 +1,8 @@
 //! Rich Text Format in: groups and control words read in one pass, text in
 //! the code page of each font, headings from style names or outline
 //! levels, tables, PNG and JPEG pictures, notes and links.
+pub(crate) mod write;
+
 use crate::book::build::{escape, escape_attribute, page, Builder};
 use crate::book::{Book, Contents, Contributor, Metadata};
 use crate::error::Error;
@@ -51,6 +53,10 @@ enum Destination {
     Picture,
     FieldInstruction,
     Marker,
+    Bookmark,
+    /// A property of a picture: its name, its value.
+    PropertyName,
+    PropertyValue,
 }
 
 #[derive(Clone)]
@@ -84,6 +90,7 @@ struct Segment {
 
 #[derive(Default)]
 struct Picture {
+    alt: String,
     kind: Option<&'static str>,
     hex: Vec<u8>,
     width: Option<i32>,
@@ -96,11 +103,19 @@ struct Output {
     /// Cells of the row being read, and rows of the table.
     cells: Vec<String>,
     rows: Vec<String>,
+    /// Where in `blocks` the cell being read starts.
+    cell: Option<usize>,
 }
 
 impl Output {
     fn new() -> Self {
-        Output { blocks: String::new(), segments: Vec::new(), cells: Vec::new(), rows: Vec::new() }
+        Output {
+            blocks: String::new(),
+            segments: Vec::new(),
+            cells: Vec::new(),
+            rows: Vec::new(),
+            cell: None,
+        }
     }
 }
 
@@ -116,6 +131,10 @@ struct Reader<'a> {
     style_number: Option<i32>,
     style_name: String,
     style_outline: Option<i32>,
+    /// The first half of a letter written in two.
+    high_half: u32,
+    mark: String,
+    property: String,
     font_number: Option<i32>,
     info: FxHashMap<&'static str, String>,
     /// The body, then notes as they open.
@@ -162,7 +181,7 @@ impl<'a> Reader<'a> {
                     if self.data[self.at..].starts_with(b"\\*") {
                         self.at += 2;
                         let word = self.peek_word();
-                        if !matches!(word.as_str(), "shppict" | "fldinst") {
+                        if !matches!(word.as_str(), "shppict" | "fldinst" | "bkmkstart" | "picprop") {
                             self.group_mut().destination = Destination::Skip;
                         }
                     }
@@ -199,6 +218,13 @@ impl<'a> Reader<'a> {
         }
         let closed = self.groups.pop().expect("checked above");
         match closed.destination {
+            Destination::Bookmark if self.group().destination != Destination::Bookmark => {
+                // Word marks where the writer was last with a name of its own.
+                let name = std::mem::take(&mut self.mark);
+                if !name.trim().is_empty() && name.trim() != "_GoBack" {
+                    self.segment_raw(format!("<a id=\"{}\"></a>", escape_attribute(name.trim())));
+                }
+            }
             Destination::Picture if self.group().destination != Destination::Picture => self.finish_picture(),
             Destination::StyleSheet if self.style_number.is_some() || !self.style_name.is_empty() => {
                 let name = collapse(self.style_name.trim_end_matches(';'));
@@ -327,8 +353,19 @@ impl<'a> Reader<'a> {
                 self.segment_raw(format!("<a href=\"document.xhtml#ref-{id}\" id=\"{id}\">{shown}</a> "));
             }
             "chftn" => {}
+            "picprop" => self.group_mut().destination = Destination::Skip,
+            "sn" => {
+                self.property.clear();
+                self.group_mut().destination = Destination::PropertyName;
+            }
+            "sv" => self.group_mut().destination = Destination::PropertyValue,
+            "bkmkstart" => {
+                self.mark.clear();
+                self.group_mut().destination = Destination::Bookmark;
+            }
             "listtext" | "pntext" => self.group_mut().destination = Destination::Marker,
-            _ if matches!(destination, Destination::Skip | Destination::Picture | Destination::Info(_)) => {}
+            _ if matches!(destination, Destination::Skip | Destination::Picture)
+                || matches!(destination, Destination::Info(_)) && word != "u" => {}
             // Fonts.
             "f" if destination == Destination::FontTable => self.font_number = parameter,
             "fcharset" if destination == Destination::FontTable => {
@@ -350,7 +387,19 @@ impl<'a> Reader<'a> {
             "u" => {
                 if let Some(code) = parameter {
                     let code = if code < 0 { code + 65536 } else { code } as u32;
-                    if let Some(c) = char::from_u32(code) {
+                    // Letters beyond the first plane come in two halves.
+                    let high = std::mem::take(&mut self.high_half);
+                    let c = match code {
+                        0xd800..0xdc00 => {
+                            self.high_half = code;
+                            None
+                        }
+                        0xdc00..0xe000 if high > 0 => {
+                            char::from_u32(0x10000 + ((high - 0xd800) << 10) + (code - 0xdc00))
+                        }
+                        _ => char::from_u32(code),
+                    };
+                    if let Some(c) = c {
                         self.flush_bytes();
                         self.text(&c.to_string());
                     }
@@ -398,7 +447,7 @@ impl<'a> Reader<'a> {
                 self.end_paragraph(false);
                 self.paragraph.page_break = true;
             }
-            "line" => self.segment_raw("<br/>".into()),
+            "line" => self.segment_raw("<br/>\n".into()),
             "tab" => self.text("\u{2003}"),
             "emdash" => self.text("—"),
             "endash" => self.text("–"),
@@ -416,10 +465,13 @@ impl<'a> Reader<'a> {
                 let merged = std::mem::take(&mut self.pending_merge);
                 self.merges.push(merged);
             }
+            // Tables inside cells: their words, a paragraph for each cell.
+            "nestcell" => self.end_paragraph(false),
             "cell" => {
                 self.end_paragraph(false);
                 let output = self.out();
-                let cell = std::mem::take(&mut output.blocks);
+                let from = output.cell.take().unwrap_or(output.blocks.len());
+                let cell = output.blocks.split_off(from);
                 output.cells.push(cell);
             }
             "row" => self.end_row(),
@@ -517,6 +569,9 @@ impl<'a> Reader<'a> {
             Destination::StyleSheet => self.style_name.push_str(text),
             Destination::Info(field) => self.info.entry(field).or_default().push_str(text),
             Destination::FieldInstruction => self.instruction.push_str(text),
+            Destination::PropertyName => self.property.push_str(text),
+            Destination::PropertyValue if self.property == "wzDescription" => self.picture.alt.push_str(text),
+            Destination::Bookmark => self.mark.push_str(text),
             _ => {}
         }
     }
@@ -532,7 +587,11 @@ impl<'a> Reader<'a> {
         let Some(data) = base64::decode_hex(&picture.hex) else { return };
         let Some(kind) = media::sniff(&data).filter(|k| k.starts_with("image/")) else { return };
         let path = format!("images/picture{}.{}", self.pictures.len() + 1, media::extension(kind));
-        let mut html = format!("<img src=\"../{}\" alt=\"\"", escape_attribute(&path));
+        let mut html = format!(
+            "<img src=\"../{}\" alt=\"{}\"",
+            escape_attribute(&path),
+            escape_attribute(picture.alt.trim())
+        );
         if let Some(width) = picture.width.filter(|w| *w > 0) {
             let _ = write!(html, " style=\"width: {width}px; max-width: 100%\"");
         }
@@ -586,6 +645,9 @@ impl<'a> Reader<'a> {
             css.push_str("page-break-before: always; ");
         }
         let output = self.out();
+        if paragraph.in_table {
+            output.cell.get_or_insert(output.blocks.len());
+        }
         let _ = write!(output.blocks, "<{tag}");
         if !css.is_empty() {
             let _ = write!(output.blocks, " style=\"{}\"", css.trim_end());
@@ -725,6 +787,9 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
         style_number: None,
         style_name: String::new(),
         style_outline: None,
+        high_half: 0,
+        mark: String::new(),
+        property: String::new(),
         font_number: None,
         info: FxHashMap::default(),
         outputs: vec![Output::new()],

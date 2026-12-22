@@ -168,7 +168,7 @@ fn run(
     if let Some(cover) = &options.cover {
         book.set_cover(cover, &mut warnings);
     }
-    let e_book = matches!(to, Format::Epub | Format::Kepub | Format::Azw3);
+    let e_book = matches!(to, Format::Epub | Format::Kepub | Format::Azw3 | Format::Mobi);
     if e_book && book.cover.is_none() && !options.no_drawn_cover && !book.metadata.fixed_layout {
         if let Some(drawn) = images::draw_cover(&book.metadata) {
             book.set_cover(&drawn, &mut warnings);
@@ -186,7 +186,7 @@ fn run(
         // Paper is not cut in files, but its outline follows the titles chosen.
         book.restructure_by(usize::MAX, book::Contents::Own, &options.titles);
     }
-    if to == Format::Azw3 {
+    if matches!(to, Format::Azw3 | Format::Mobi) || to == Format::Epub && options.epub_2 {
         book.draw_formulas();
     }
     if options.polish {

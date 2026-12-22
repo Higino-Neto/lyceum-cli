@@ -269,6 +269,9 @@ impl Format {
                 | Format::Fb2
                 | Format::Fbz
                 | Format::Docx
+                | Format::Mobi
+                | Format::Odt
+                | Format::Rtf
                 | Format::Cbz
                 | Format::Oeb
                 | Format::Txtz
@@ -384,11 +387,13 @@ pub(crate) fn write(
     let time = options.timestamp;
     match format {
         Format::Azw3 => return kf8::write(book, options, out),
+        Format::Mobi => kf8::mobi6::write(book, time, out)?,
         Format::Pdf => {
             let Conversion { data, sidecars, warnings } = pdf::write(book, options)?;
             out.write_all(&data).map_err(Error::output)?;
             return Ok(Finished { sidecars, warnings });
         }
+        Format::Epub if options.epub_2 => epub::write_old(book, time, out)?,
         Format::Epub => epub::write(book, time, epub::Flavour::Standard, out)?,
         Format::Oeb => epub::write(book, time, epub::Flavour::Loose, out)?,
         Format::Cbz => {
@@ -409,6 +414,8 @@ pub(crate) fn write(
         Format::Html => html::write::write(book, html::write::Packing::Single, time, out)?,
         Format::Htmlz => html::write::write(book, html::write::Packing::Zipped, time, out)?,
         Format::Docx => docx::write::write(book, time, out)?,
+        Format::Odt => odt::write::write(book, time, out)?,
+        Format::Rtf => rtf::write::write(book, out)?,
         Format::Txt => plain(&text::write::write(book, text::write::Flavour::Plain), out)?,
         Format::Markdown => plain(&text::write::write(book, text::write::Flavour::Markdown), out)?,
         Format::Fb2 => plain(&fb2::write::write(book), out)?,

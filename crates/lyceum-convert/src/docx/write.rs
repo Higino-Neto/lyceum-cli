@@ -3,8 +3,9 @@
 //! the heading styles, lists real numbering, notes become footnotes, and
 //! links inside the book point at bookmarks.
 use super::parts;
+pub(crate) use super::parts::date;
 use crate::book::Blob;
-use crate::book::{Book, Document, Node};
+use crate::book::{Book, Document, Node, Resource};
 use crate::error::Error;
 use crate::images::{self, Limits};
 use crate::layout::style::Sheets;
@@ -250,6 +251,8 @@ struct Cx<'b> {
 }
 
 struct Writer<'b> {
+    /// Pictures ready to go, until they are used.
+    pictures: FxHashMap<&'b str, (Blob, String)>,
     book: &'b Book,
     styled: &'b [Styled],
     chapters: FxHashMap<&'b str, usize>,
@@ -267,7 +270,7 @@ struct Writer<'b> {
     rel_count: usize,
     hyperlinks: FxHashMap<String, String>,
     media: FxHashMap<String, Option<Media>>,
-    files: Vec<Packed>,
+    files: Vec<(String, Blob)>,
     drawings: u32,
     /// Numbering instances: list kind and first number.
     numbering: Vec<(u32, Option<u32>, u8)>,
@@ -549,6 +552,54 @@ impl<'b> Writer<'b> {
         }
     }
 
+    /// Characters with their reading above them.
+    fn ruby(&mut self, cx: &Cx, body: &mut Body, index: usize, style: &Style) {
+        let props = self.run_props(style, body);
+        let size = (style.inherited.size * 2.0).round().clamp(4.0, 200.0) as u32;
+        let end = cx.doc.element(index).map_or(index, |e| e.close as usize);
+        let (mut base, mut at) = (String::new(), index + 1);
+        let paragraph = self.paragraph(body);
+        while at < end {
+            match &cx.doc.nodes()[at] {
+                Node::Open(element) => {
+                    let text = cx.doc.text_content(at);
+                    match cx.doc.name(element) {
+                        "rp" => {}
+                        "rt" if !base.trim().is_empty() => {
+                            let mut out = format!(
+                                "<w:r><w:ruby><w:rubyPr><w:rubyAlign w:val=\"distributeSpace\"/><w:hps w:val=\"{}\"/>\
+                                 <w:hpsRaise w:val=\"{}\"/><w:hpsBaseText w:val=\"{size}\"/><w:lid w:val=\"ja-JP\"/></w:rubyPr>\
+                                 <w:rt><w:r><w:rPr><w:sz w:val=\"{0}\"/></w:rPr><w:t>",
+                                size / 2,
+                                size - 2
+                            )
+                            .into_bytes();
+                            push_text(&mut out, text.trim());
+                            out.extend_from_slice(b"</w:t></w:r></w:rt><w:rubyBase><w:r>");
+                            props.write(&mut out);
+                            out.extend_from_slice(b"<w:t>");
+                            push_text(&mut out, base.trim());
+                            out.extend_from_slice(b"</w:t></w:r></w:rubyBase></w:ruby></w:r>");
+                            paragraph.pieces.push(Piece::Raw(out));
+                            paragraph.after_space = false;
+                            base.clear();
+                        }
+                        "rt" => {}
+                        _ => base.push_str(&text),
+                    }
+                    at = element.close as usize;
+                }
+                Node::Text(text) => base.push_str(cx.doc.text(text)),
+                _ => {}
+            }
+            at += 1;
+        }
+        if !base.trim().is_empty() {
+            paragraph.pieces.push(Piece::Text(props, base.trim().to_owned()));
+            paragraph.after_space = false;
+        }
+    }
+
     fn children(&mut self, cx: &Cx, body: &mut Body, index: usize) {
         let end = cx.doc.element(index).map_or(index, |e| e.close as usize);
         let mut at = index + 1;
@@ -625,6 +676,10 @@ impl<'b> Writer<'b> {
                         self.picture(cx, body, source.unwrap_or(""), "", &child_style);
                     }
                 }
+                return;
+            }
+            "ruby" if !cx.doc.descendants(index).any(|(_, e)| cx.doc.name(e) == "img") => {
+                self.ruby(cx, body, index, &style);
                 return;
             }
             "a" => {
@@ -839,18 +894,7 @@ impl<'b> Writer<'b> {
 
     fn media(&mut self, target: &str) -> Option<(String, f32, f32)> {
         if !self.media.contains_key(target) {
-            let book = self.book;
-            let made = book.resources.iter().find(|r| r.path == target).and_then(|resource| {
-                let lookup = |href: &str| {
-                    let wanted = path::resolve(&resource.path, href).0;
-                    book.resources.iter().find(|r| r.path == wanted).map(|r| r.data.bytes())
-                };
-                let bytes = resource.data.bytes();
-                let (data, kind) = match images::prepare(&bytes, &resource.media_type, &PICTURES, &lookup) {
-                    Ok(Some((data, kind))) => (Blob::from(data), kind.to_owned()),
-                    Ok(None) => (resource.data.clone(), resource.media_type.clone()),
-                    Err(_) => return None,
-                };
+            let made = self.pictures.remove(target).and_then(|(data, kind)| {
                 let (width, height) = images::dimensions(&data.bytes(), &kind)?;
                 let extension = match kind.as_str() {
                     "image/jpeg" => "jpeg",
@@ -858,7 +902,7 @@ impl<'b> Writer<'b> {
                     _ => "png",
                 };
                 let name = format!("media/image{}.{extension}", self.files.len() + 1);
-                self.files.push(Packed::stored(format!("word/{name}"), data));
+                self.files.push((format!("word/{name}"), data));
                 let rel = self.rel("image", &name, false);
                 Some(Media { rel, width, height })
             });
@@ -1151,6 +1195,67 @@ fn contents_title(language: &str) -> &'static str {
 }
 
 pub(crate) fn write(book: &Book, timestamp: u64, out: &mut dyn std::io::Write) -> Result<(), Error> {
+    let Parts { document, notes, rels, media, numbering } = parts(book);
+    let mut footnotes = Vec::new();
+    footnotes.extend_from_slice(parts::FOOTNOTES_START.as_bytes());
+    for (n, note) in notes.iter().enumerate() {
+        footnotes.extend_from_slice(format!("<w:footnote w:id=\"{}\">", n + 1).as_bytes());
+        footnotes.extend_from_slice(note);
+        footnotes.extend_from_slice(b"</w:footnote>");
+    }
+    footnotes.extend_from_slice(b"</w:footnotes>");
+    let styles = parts::styles(book.metadata.language());
+    let mut files = vec![
+        Packed::deflated("[Content_Types].xml", parts::content_types().into_bytes()),
+        Packed::deflated("_rels/.rels", parts::ROOT_RELS.as_bytes().to_vec()),
+        Packed::deflated("docProps/core.xml", parts::core(&book.metadata, timestamp).into_bytes()),
+        Packed::deflated("docProps/app.xml", parts::APP.as_bytes().to_vec()),
+        Packed::deflated("word/document.xml", document),
+        Packed::deflated("word/styles.xml", styles.into_bytes()),
+        Packed::deflated("word/numbering.xml", parts::numbering(&numbering).into_bytes()),
+        Packed::deflated("word/footnotes.xml", footnotes),
+        Packed::deflated("word/settings.xml", parts::SETTINGS.as_bytes().to_vec()),
+        Packed::deflated("word/_rels/document.xml.rels", parts::document_rels(&rels).into_bytes()),
+    ];
+    files.extend(media.into_iter().map(|(name, data)| Packed::stored(name, data)));
+    zip(&files, out)
+}
+
+/// The same document, for formats that say it in other words.
+pub(crate) fn made(book: &Book) -> super::made::Made {
+    let Parts { document, notes, rels, media, numbering } = parts(book);
+    let (document, rels) = (String::from_utf8_lossy(&document), String::from_utf8_lossy(&rels));
+    super::made::read(&document, &notes, &rels, media, numbering)
+}
+
+struct Parts {
+    document: Vec<u8>,
+    notes: Vec<Vec<u8>>,
+    rels: Vec<u8>,
+    media: Vec<(String, Blob)>,
+    numbering: Vec<(u32, Option<u32>, u8)>,
+}
+
+/// The pictures of a book as Word takes them, made all at the same time.
+fn pictures(book: &Book) -> FxHashMap<&str, (Blob, String)> {
+    let by_path: FxHashMap<&str, &Resource> = book.resources.iter().map(|r| (r.path.as_str(), r)).collect();
+    let prepare = |resource: &'_ &Resource| {
+        let lookup = |href: &str| {
+            let wanted = path::resolve(&resource.path, href).0;
+            by_path.get(wanted.as_str()).map(|r| r.data.bytes())
+        };
+        match images::prepare(&resource.data.bytes(), &resource.media_type, &PICTURES, &lookup) {
+            Ok(Some((data, kind))) => Some((Blob::from(data), kind.to_owned())),
+            Ok(None) => Some((resource.data.clone(), resource.media_type.clone())),
+            Err(_) => None,
+        }
+    };
+    let found: Vec<&Resource> = book.resources.iter().filter(|r| r.is_image()).collect();
+    let made: Vec<_> = found.par_iter().map(prepare).collect();
+    found.into_iter().zip(made).filter_map(|(r, made)| Some((r.path.as_str(), made?))).collect()
+}
+
+fn parts(book: &Book) -> Parts {
     let sheets = Sheets::new(book, (TEXT_WIDTH, TEXT_HEIGHT));
     let styled: Vec<Styled> = book.chapters.par_iter().map(|c| sheets.apply(c)).collect();
     let chapters: FxHashMap<&str, usize> =
@@ -1230,6 +1335,7 @@ pub(crate) fn write(book: &Book, timestamp: u64, out: &mut dyn std::io::Write) -
     }
 
     let mut writer = Writer {
+        pictures: pictures(book),
         book,
         styled: &styled,
         chapters: chapters.clone(),
@@ -1320,29 +1426,13 @@ pub(crate) fn write(book: &Book, timestamp: u64, out: &mut dyn std::io::Write) -
     document.extend_from_slice(parts::SECTION.as_bytes());
     document.extend_from_slice(b"</w:body></w:document>");
 
-    let mut footnotes = Vec::new();
-    footnotes.extend_from_slice(parts::FOOTNOTES_START.as_bytes());
-    for (n, note) in writer.footnotes.iter().enumerate() {
-        footnotes.extend_from_slice(format!("<w:footnote w:id=\"{}\">", n + 1).as_bytes());
-        footnotes.extend_from_slice(note);
-        footnotes.extend_from_slice(b"</w:footnote>");
+    Parts {
+        document,
+        notes: writer.footnotes,
+        rels: writer.rels,
+        media: writer.files,
+        numbering: writer.numbering,
     }
-    footnotes.extend_from_slice(b"</w:footnotes>");
-
-    let mut files = vec![
-        Packed::deflated("[Content_Types].xml", parts::content_types().into_bytes()),
-        Packed::deflated("_rels/.rels", parts::ROOT_RELS.as_bytes().to_vec()),
-        Packed::deflated("docProps/core.xml", parts::core(&book.metadata, timestamp).into_bytes()),
-        Packed::deflated("docProps/app.xml", parts::APP.as_bytes().to_vec()),
-        Packed::deflated("word/document.xml", document),
-        Packed::deflated("word/styles.xml", parts::styles(&language).into_bytes()),
-        Packed::deflated("word/numbering.xml", parts::numbering(&writer.numbering).into_bytes()),
-        Packed::deflated("word/footnotes.xml", footnotes),
-        Packed::deflated("word/settings.xml", parts::SETTINGS.as_bytes().to_vec()),
-        Packed::deflated("word/_rels/document.xml.rels", parts::document_rels(&writer.rels).into_bytes()),
-    ];
-    files.append(&mut writer.files);
-    zip(&files, out)
 }
 
 /// A table of contents as Word makes one: a field it can bring up to date,

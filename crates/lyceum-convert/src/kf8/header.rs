@@ -7,8 +7,8 @@ use crate::book::{Direction, Metadata};
 use crate::error::Error;
 use std::io::Write;
 
-const NONE: u32 = u32::MAX;
-const UTF8: u32 = 65001;
+pub(super) const NONE: u32 = u32::MAX;
+pub(super) const UTF8: u32 = 65001;
 
 /// Seconds from 1904, when Palm's time starts, to 1970.
 const EPOCH: u64 = 2_082_844_800;
@@ -47,7 +47,7 @@ pub(super) fn book_id(metadata: &Metadata) -> u32 {
 }
 
 #[derive(Default)]
-struct Extended {
+pub(super) struct Extended {
     bytes: Vec<u8>,
     count: u32,
 }
@@ -62,15 +62,15 @@ impl Extended {
         }
     }
 
-    fn text(&mut self, kind: u32, value: &str) {
+    pub fn text(&mut self, kind: u32, value: &str) {
         self.add(kind, value.trim().as_bytes());
     }
 
-    fn number(&mut self, kind: u32, value: usize) {
+    pub fn number(&mut self, kind: u32, value: usize) {
         self.add(kind, &(value as u32).to_be_bytes());
     }
 
-    fn finish(self) -> Vec<u8> {
+    pub fn finish(self) -> Vec<u8> {
         let mut out = b"EXTH".to_vec();
         out.extend_from_slice(&(self.bytes.len() as u32 + 12).to_be_bytes());
         out.extend_from_slice(&self.count.to_be_bytes());
@@ -80,8 +80,8 @@ impl Extended {
     }
 }
 
-fn extended(metadata: &Metadata, title: &str, map: &Map) -> Vec<u8> {
-    let mut out = Extended::default();
+/// The facts any library shows.
+pub(super) fn describe(out: &mut Extended, metadata: &Metadata) {
     metadata.authors().for_each(|author| out.text(100, &author.name));
     let facts = [
         (101, &metadata.publisher),
@@ -99,6 +99,11 @@ fn extended(metadata: &Metadata, title: &str, map: &Map) -> Vec<u8> {
         out.text(112, &format!("{}:{}", identifier.scheme, identifier.value));
     }
     out.text(113, &asin(metadata));
+}
+
+fn extended(metadata: &Metadata, title: &str, map: &Map) -> Vec<u8> {
+    let mut out = Extended::default();
+    describe(&mut out, metadata);
     out.number(125, map.resource_count);
     if let Some(cover) = map.cover {
         out.number(201, cover);
@@ -140,7 +145,7 @@ fn extended(metadata: &Metadata, title: &str, map: &Map) -> Vec<u8> {
 }
 
 /// Windows number of the language.
-fn locale(language: &str) -> u32 {
+pub(super) fn locale(language: &str) -> u32 {
     let language = language.to_ascii_lowercase();
     match language.as_str() {
         "pt-pt" => return 0x816,

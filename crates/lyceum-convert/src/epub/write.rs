@@ -14,7 +14,7 @@ use crate::util::zip::{self, Packed};
 use rustc_hash::FxHashSet;
 use sha1::{Digest, Sha1};
 
-const XHTML: &str = "application/xhtml+xml";
+pub(super) const XHTML: &str = "application/xhtml+xml";
 
 /// Who the EPUB is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,19 +48,6 @@ pub(crate) fn write(
     let identifier = main_identifier(&book.metadata);
     let marks = landmarks(book);
 
-    let resource = |r: &Resource| {
-        let packed = matches!(
-            r.media_type.as_str(),
-            "image/jpeg" | "image/gif" | "image/webp" | "font/woff" | "font/woff2"
-        ) || ["audio/", "video/"].iter().any(|kind| r.media_type.starts_with(kind));
-        if packed {
-            Packed::stored(&r.path, r.data.clone())
-        } else if r.is_stylesheet() {
-            Packed::deflated(&r.path, without_direction(&r.data.text()).map_or(r.data.clone(), Blob::from))
-        } else {
-            Packed::deflated(&r.path, r.data.clone())
-        }
-    };
     let mut archive = zip::Writer::new(out);
     // The format wants this one first and uncompressed.
     if flavour != Flavour::Loose {
@@ -70,17 +57,32 @@ pub(crate) fn write(
     let described = package_document(book, &nav, &ncx, &identifier, timestamp, &marks);
     archive.add(&Packed::deflated(&package, described))?;
     archive.add(&Packed::deflated(&nav, navigation(book, &marks)))?;
-    archive.add(&Packed::deflated(&ncx, ncx_document(book, &identifier)))?;
+    archive.add(&Packed::deflated(&ncx, ncx_document(book, &identifier, href)))?;
     archive.add_all(
         &book.chapters,
         |c| c.document.source.len(),
         |c| Packed::deflated(&c.path, chapter(c, book, flavour)),
     )?;
-    archive.add_all(&book.resources, |r| r.data.weight(), resource)?;
+    archive.add_all(&book.resources, |r| r.data.weight(), pack)?;
     archive.finish()
 }
 
-fn container(package: &str) -> Vec<u8> {
+/// A file of the book for the archive, deflated when that helps.
+pub(super) fn pack(r: &Resource) -> Packed {
+    let packed = matches!(
+        r.media_type.as_str(),
+        "image/jpeg" | "image/gif" | "image/webp" | "font/woff" | "font/woff2"
+    ) || ["audio/", "video/"].iter().any(|kind| r.media_type.starts_with(kind));
+    if packed {
+        Packed::stored(&r.path, r.data.clone())
+    } else if r.is_stylesheet() {
+        Packed::deflated(&r.path, without_direction(&r.data.text()).map_or(r.data.clone(), Blob::from))
+    } else {
+        Packed::deflated(&r.path, r.data.clone())
+    }
+}
+
+pub(super) fn container(package: &str) -> Vec<u8> {
     let mut out = Output::default();
     out.raw(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
@@ -92,7 +94,7 @@ fn container(package: &str) -> Vec<u8> {
 }
 
 /// The identifier as a URN where one exists; stable for the same book.
-fn main_identifier(metadata: &Metadata) -> String {
+pub(super) fn main_identifier(metadata: &Metadata) -> String {
     let Some(first) = metadata.identifiers.first() else {
         let mut seed = metadata.title.clone();
         metadata.contributors.iter().for_each(|c| seed.extend(["\0", &c.name]));
@@ -122,7 +124,7 @@ fn name_uuid(seed: &str) -> String {
 }
 
 /// `2026-12-19T10:00:00Z` from seconds since 1970.
-fn date_time(timestamp: u64) -> String {
+pub(super) fn date_time(timestamp: u64) -> String {
     let (days, seconds) = ((timestamp / 86400) as i64, timestamp % 86400);
     // Days to a civil date, counting years from March.
     let shifted = days + 719_468;
@@ -143,7 +145,7 @@ fn date_time(timestamp: u64) -> String {
 }
 
 /// Writes `<tag attributes>text</tag>` on its own line.
-fn line(out: &mut Output, tag: &str, attributes: &[(&str, &str)], text: &str) {
+pub(super) fn line(out: &mut Output, tag: &str, attributes: &[(&str, &str)], text: &str) {
     out.raw("<");
     out.raw(tag);
     attributes.iter().for_each(|(name, value)| out.attribute(name, value));
@@ -155,7 +157,7 @@ fn line(out: &mut Output, tag: &str, attributes: &[(&str, &str)], text: &str) {
 }
 
 /// Writes `<tag attributes/>`, leaving out empty attributes.
-fn empty(out: &mut Output, tag: &str, attributes: &[(&str, &str)]) {
+pub(super) fn empty(out: &mut Output, tag: &str, attributes: &[(&str, &str)]) {
     out.raw("<");
     out.raw(tag);
     attributes.iter().filter(|a| !a.1.is_empty()).for_each(|(name, value)| out.attribute(name, value));
@@ -267,10 +269,10 @@ pub(crate) fn metadata_opf(book: &Book, timestamp: u64) -> String {
 
 /// Pages a reader can jump to: kind, title and target, the contents being
 /// the navigation document's own.
-struct Landmark {
-    kind: &'static str,
-    title: &'static str,
-    href: Option<String>,
+pub(super) struct Landmark {
+    pub kind: &'static str,
+    pub title: &'static str,
+    pub href: Option<String>,
 }
 
 fn words(language: &str) -> [&'static str; 3] {
@@ -283,7 +285,7 @@ fn words(language: &str) -> [&'static str; 3] {
     }
 }
 
-fn landmarks(book: &Book) -> Vec<Landmark> {
+pub(super) fn landmarks(book: &Book) -> Vec<Landmark> {
     let [cover, contents, start] = words(book.metadata.language());
     let mut marks = Vec::new();
     let first = book.chapters.iter().find(|c| !c.auxiliary);
@@ -421,7 +423,7 @@ fn content_properties(doc: &Document) -> String {
 }
 
 /// A reference of the model as an href in the file `from`.
-fn href(from: &str, reference: &str) -> String {
+pub(super) fn href(from: &str, reference: &str) -> String {
     let Some((target, id)) = split_reference(reference) else { return reference.to_owned() };
     let file = if target == from && !id.is_empty() { String::new() } else { path::relative(from, target) };
     if id.is_empty() {
@@ -455,7 +457,7 @@ fn open_document(out: &mut Output, attributes: &[(&str, &str)], title: &str) {
     line(out, "title", &[], if title.is_empty() { "—" } else { title });
 }
 
-fn is_right_to_left(book: &Book) -> bool {
+pub(super) fn is_right_to_left(book: &Book) -> bool {
     let language = book.metadata.language().split('-').next().unwrap_or("").to_ascii_lowercase();
     book.metadata.direction == Some(Direction::RightToLeft)
         || matches!(language.as_str(), "ar" | "he" | "fa" | "ur" | "yi" | "ps" | "sd" | "ug" | "dv" | "ckb")
@@ -471,7 +473,7 @@ impl crate::css::Editor for NoDirection {
 }
 
 /// The stylesheet without them; `None` when it has none.
-fn without_direction(css: &str) -> Option<String> {
+pub(super) fn without_direction(css: &str) -> Option<String> {
     let lower = css.to_ascii_lowercase();
     (lower.contains("direction") || lower.contains("unicode-bidi"))
         .then(|| crate::css::edit(css, &mut NoDirection))
@@ -598,7 +600,7 @@ fn navigation(book: &Book, marks: &[Landmark]) -> Vec<u8> {
     out.bytes
 }
 
-fn ncx_document(book: &Book, identifier: &str) -> Vec<u8> {
+pub(super) fn ncx_document(book: &Book, identifier: &str, link: fn(&str, &str) -> String) -> Vec<u8> {
     let mut out = Output::default();
     out.raw(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
@@ -622,7 +624,7 @@ fn ncx_document(book: &Book, identifier: &str) -> Vec<u8> {
         out.raw("><navLabel><text>");
         out.text(&entry.title);
         out.raw("</text></navLabel><content");
-        out.attribute("src", &href("", &entry.href));
+        out.attribute("src", &link("", &entry.href));
         out.raw("/>");
     });
     out.raw("</navMap>\n</ncx>\n");

@@ -10,6 +10,7 @@ mod css;
 mod header;
 mod index;
 mod layout;
+pub(crate) mod mobi6;
 mod pages;
 pub(crate) mod palmdoc;
 mod resources;

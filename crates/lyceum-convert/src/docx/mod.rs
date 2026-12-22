@@ -1,6 +1,7 @@
 //! Word documents (DOCX) in: styles become classes, headings the contents,
 //! lists keep Word's markers, notes a file of notes.
 mod body;
+pub(crate) mod made;
 mod numbering;
 mod parts;
 mod styles;

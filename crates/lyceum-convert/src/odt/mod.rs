@@ -1,5 +1,7 @@
 //! OpenDocument text (ODT) in: headings by outline level, styles as tags
 //! and classes, lists with their markers, tables, pictures and notes.
+pub(crate) mod write;
+
 use crate::book::build::{escape, escape_attribute, page, Builder};
 use crate::book::{Book, Contents, Contributor, Document, Metadata, Node};
 use crate::error::Error;
@@ -430,8 +432,15 @@ impl<'a> Reader<'a> {
         let saved = std::mem::take(&mut self.out);
         let saved_lists = std::mem::take(&mut self.lists);
         self.in_note = true;
-        let _ = write!(self.out, "<aside class=\"note\" epub:type=\"{kind}\" id=\"{id}\"><p><a href=\"document.xhtml#ref-{id}\">{}</a></p>", escape(&citation));
+        let _ = write!(self.out, "<aside class=\"note\" epub:type=\"{kind}\" id=\"{id}\">");
+        let start = self.out.len();
         self.blocks(body);
+        // The number opens the first paragraph.
+        let back = format!("<a href=\"document.xhtml#ref-{id}\">{}</a> ", escape(&citation));
+        match self.out[start..].find('>').filter(|_| self.out[start..].starts_with("<p")) {
+            Some(end) => self.out.insert_str(start + end + 1, &back),
+            None => self.out.insert_str(start, &format!("<p>{back}</p>")),
+        }
         self.out.push_str("</aside>\n");
         self.in_note = false;
         self.lists = saved_lists;
@@ -509,6 +518,10 @@ impl<'a> Reader<'a> {
             }
             let header = self.name(item) == "list-header";
             let mut first = true;
+            let from = self.attribute(item, "start-value").and_then(|v| v.parse::<u32>().ok());
+            if let (Some(from), Some(list)) = (from, self.lists.last_mut()) {
+                list.1 = vec![from.saturating_sub(1)];
+            }
             for child in self.element_children(item) {
                 match self.name(child) {
                     "p" | "h" => {

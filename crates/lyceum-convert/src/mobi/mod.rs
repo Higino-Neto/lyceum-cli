@@ -673,6 +673,9 @@ fn rewrite_tag(
         tag.splice(at..end, replacement.bytes());
         lower.splice(at..end, replacement.to_ascii_lowercase().bytes());
     };
+    if [&b"<p "[..], b"<div ", b"<blockquote "].iter().any(|t| lower.starts_with(t)) {
+        spacing(&mut tag, &mut lower);
+    }
     replace(&mut tag, &mut lower, b"filepos=", &mut |value| {
         let id = given.get(&value.parse().ok()?)?;
         Some(format!("href=\"#{id}\""))
@@ -684,6 +687,35 @@ fn rewrite_tag(
         Some(format!("src=\"../{path}\""))
     });
     tag
+}
+
+/// `width` and `height` of a paragraph, which here are its indent and the
+/// space above it, as a style.
+fn spacing(tag: &mut Vec<u8>, lower: &mut Vec<u8>) {
+    let mut style = String::new();
+    for (name, property) in [(&b" width="[..], "text-indent"), (b" height=", "margin-top")] {
+        let Some(at) = memmem::find(lower, name) else { continue };
+        let start = at + name.len();
+        let end = start + lower[start..].iter().take_while(|c| !matches!(c, b' ' | b'>' | b'/')).count();
+        let value = String::from_utf8_lossy(&lower[start..end]).replace(['"', '\''], "");
+        let number = value.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+        let unit = match &value[number.len()..] {
+            "" => "px",
+            unit @ ("em" | "pt" | "px" | "%") => unit,
+            _ => "",
+        };
+        if number.parse::<f32>().is_ok() && !unit.is_empty() {
+            style.push_str(&format!("{property}: {number}{unit}; "));
+        }
+        tag.drain(at..end);
+        lower.drain(at..end);
+    }
+    let name = lower.iter().position(|c| matches!(c, b' ' | b'>')).unwrap_or(lower.len());
+    if !style.is_empty() && memmem::find(lower, b"style=").is_none() {
+        let style = format!(" style=\"{}\"", style.trim_end());
+        tag.splice(name..name, style.bytes());
+        lower.splice(name..name, style.bytes());
+    }
 }
 
 #[cfg(test)]

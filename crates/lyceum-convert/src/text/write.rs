@@ -160,6 +160,8 @@ impl<'b> Writer<'b> {
     /// Ends the block being read, if it has text.
     fn block(&mut self) {
         if !self.tables.is_empty() {
+            // In a cell, a space is all that sets paragraphs apart.
+            self.push(" ");
             return;
         }
         let line = std::mem::take(&mut self.line);
@@ -236,7 +238,9 @@ impl<'b> Writer<'b> {
         let attribute = |n: &str| doc.attribute(element, n);
         let md = self.markdown();
         match name {
-            "head" | "script" | "style" | "template" => self.muted += 1,
+            // The reading of characters, after them.
+            "rt" => self.push("（"),
+            "head" | "script" | "style" | "template" | "rp" => self.muted += 1,
             "svg" if attribute("aria-hidden") == Some("true") => self.muted += 1,
             h if h.len() == 2 && h.starts_with('h') && h.as_bytes()[1].is_ascii_digit() => {
                 self.block();
@@ -257,6 +261,10 @@ impl<'b> Writer<'b> {
             "li" => {
                 self.block();
                 let depth = self.lists.len().saturating_sub(1);
+                let value = doc.attribute(element, "value").and_then(|v| v.trim().parse().ok());
+                if let (Some(value), Some(list)) = (value, self.lists.last_mut()) {
+                    list.next = value;
+                }
                 let marker = match self.lists.last_mut() {
                     Some(list) if list.ordered => {
                         let n = list.next;
@@ -334,7 +342,8 @@ impl<'b> Writer<'b> {
     fn close(&mut self, name: &str) {
         let md = self.markdown();
         match name {
-            "head" | "script" | "style" | "template" => self.muted = self.muted.saturating_sub(1),
+            "rt" => self.push("）"),
+            "head" | "script" | "style" | "template" | "rp" => self.muted = self.muted.saturating_sub(1),
             "svg" if self.muted > 0 => self.muted -= 1,
             h if h.len() == 2 && h.starts_with('h') && h.as_bytes()[1].is_ascii_digit() => self.block(),
             "blockquote" => {

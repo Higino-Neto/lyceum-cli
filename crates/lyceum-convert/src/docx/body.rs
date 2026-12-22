@@ -365,6 +365,16 @@ impl<'a, 'b> Walker<'a, 'b> {
                         out.push(raw("<br/>".into()));
                     }
                 }
+                "ruby" => {
+                    flush(&mut text, out, self);
+                    let words = |part: &str| -> String {
+                        let part = self.x.child(index, part);
+                        part.map(|p| self.x.find_all(p, "t").map(|t| self.x.text(t)).collect())
+                            .unwrap_or_default()
+                    };
+                    let (base, reading) = (words("rubyBase"), words("rt"));
+                    out.push(raw(format!("<ruby>{}<rt>{}</rt></ruby>", escape(&base), escape(&reading))));
+                }
                 "footnoteReference" | "endnoteReference" => {
                     flush(&mut text, out, self);
                     let kind = if name == "footnoteReference" { "footnote" } else { "endnote" };

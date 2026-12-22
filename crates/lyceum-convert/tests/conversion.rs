@@ -612,3 +612,71 @@ fn pages_bring_the_files_next_to_them() {
     assert!(files.iter().any(|f| f.0.ends_with(".opf")) && !files.iter().any(|f| f.0 == "mimetype"));
     assert!(lyceum_convert::read(&folder.data).unwrap().0.toc.len() > 1);
 }
+
+#[test]
+fn word_processors_get_the_whole_book() {
+    let html = "<html><body><h1>One</h1><p>Before <b>bold</b> 😀 <a href='#t'>there</a></p>\
+        <table border='1'><tr><td>a<p>b</p></td><td rowspan='2'>c</td></tr><tr><td>d</td></tr></table>\
+        <ol start='3'><li>three<ul><li>inner</li></ul></li><li>four</li></ol><p>After</p>\
+        <ol><li>first</li></ol><h1 id='t'>Two</h1><p><ruby>漢<rt>かん</rt></ruby> {x} \\y</p></body></html>";
+    let (book, _) = lyceum_convert::read(html.as_bytes()).unwrap();
+    for format in [Format::Rtf, Format::Odt, Format::Docx] {
+        let made = lyceum_convert::write(&book, format, &Options::default()).unwrap().data;
+        assert_eq!(Format::detect(&made), Some(format));
+        let (back, _) = lyceum_convert::read(&made).unwrap();
+        assert_eq!(
+            back.toc.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+            ["One", "Two"],
+            "{format:?}"
+        );
+        let text = lyceum_convert::write(&back, Format::Txt, &Options::default()).unwrap().data;
+        let text = String::from_utf8(text).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+        for part in [
+            "Before bold 😀 there",
+            "a b c",
+            "3. three",
+            "4. four",
+            "After",
+            "1. first",
+            "漢（かん） {x} \\y",
+        ] {
+            assert!(text.contains(part), "{format:?} lost {part:?}: {text}");
+        }
+    }
+}
+
+#[test]
+fn old_kindles_and_old_readers() {
+    let html = "<html><body><section><h1 id='1st'>One</h1><p>Go <a href='#two'>on</a><a epub:type='noteref' href='#n'>*</a></p>\
+        <ol start='4'><li>four</li></ol><a href='https://a.b/'><p>block</p></a><blockquote>said</blockquote>\
+        <table><tbody><tr><td>é</td></tr></tbody><tfoot><tr><td>foot</td></tr></tfoot></table></section>\
+        <h1 id='two'>Two</h1><p>Back to <a href='#1st'>one</a>. <u>under</u></p><aside epub:type='footnote' id='n'>a note</aside></body></html>";
+    let (book, _) = lyceum_convert::read(html.as_bytes()).unwrap();
+    let mobi = lyceum_convert::write(&book, Format::Mobi, &Options::default()).unwrap().data;
+    assert_eq!(Format::detect(&mobi), Some(Format::Mobi));
+    let old = Options { epub_2: true, ..Options::default() };
+    let epub = lyceum_convert::write(&book, Format::Epub, &old).unwrap().data;
+    let files = lyceum_convert::unzip(&epub).unwrap();
+    assert!(!files.iter().any(|f| f.0.contains("nav")));
+    let page = files
+        .iter()
+        .filter(|f| f.0.ends_with("html"))
+        .map(|f| String::from_utf8_lossy(&f.1))
+        .collect::<String>();
+    for gone in ["<section", "epub:", "<aside", "<u>", "<ol", "start="] {
+        assert!(!page.contains(gone), "{gone} stayed: {page}");
+    }
+    assert!(
+        page.contains("x-1st") && page.contains("4. four") && page.contains("<blockquote><div>said"),
+        "{page}"
+    );
+    for (data, name) in [(mobi, "mobi"), (epub, "epub 2")] {
+        let (back, _) = lyceum_convert::read(&data).unwrap();
+        assert_eq!(back.toc.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["One", "Two"], "{name}");
+        let text = lyceum_convert::write(&back, Format::Txt, &Options::default()).unwrap().data;
+        let text = String::from_utf8(text).unwrap();
+        for part in ["on", "4. four", "block", "said", "é", "foot", "under", "a note"] {
+            assert!(text.contains(part), "{name} lost {part:?}: {text}");
+        }
+    }
+}

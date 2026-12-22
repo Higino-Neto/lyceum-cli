@@ -57,13 +57,23 @@ impl Contents {
         Contents { nodes }
     }
 
+    /// As [`index`](Self::index), for the format before, which has no
+    /// fragments: a position is enough.
+    pub fn old_index(&self) -> Vec<Vec<u8>> {
+        self.write_index(false)
+    }
+
     pub fn index(&self) -> Vec<Vec<u8>> {
+        self.write_index(true)
+    }
+
+    fn write_index(&self, fragments: bool) -> Vec<Vec<u8>> {
         let width = format!("{:x}", self.nodes.len().saturating_sub(1)).len().max(2);
         let mut titles = Strings::default();
         let entry = |(i, node): (usize, &Node)| {
             let mut values =
                 vec![node.place.position, node.length, titles.add(&node.title), node.depth as u32];
-            let mut control = 0b1000_1111;
+            let mut control = if fragments { 0b1000_1111 } else { 0b1111 };
             if let Some(parent) = node.parent {
                 control |= 0b1_0000;
                 values.push(parent as u32);
@@ -72,14 +82,16 @@ impl Contents {
                 control |= 0b110_0000;
                 values.extend([first as u32, last as u32]);
             }
-            values.extend([node.place.fragment, node.place.offset]);
+            if fragments {
+                values.extend([node.place.fragment, node.place.offset]);
+            }
             Entry { label: format!("{i:0width$X}"), control, values }
         };
         let entries: Vec<Entry> = self.nodes.iter().enumerate().map(entry).collect();
         let titles = titles.into_records();
         let tags =
             [[1, 1, 1], [2, 1, 2], [3, 1, 4], [4, 1, 8], [21, 1, 16], [22, 1, 32], [23, 1, 64], [6, 2, 128]];
-        let mut records = index::write(&tags, &entries, titles.len());
+        let mut records = index::write(&tags[..if fragments { 8 } else { 7 }], &entries, titles.len());
         records.extend(titles);
         records
     }

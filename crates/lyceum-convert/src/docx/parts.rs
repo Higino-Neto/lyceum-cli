@@ -89,7 +89,7 @@ fn element(out: &mut Vec<u8>, tag: &str, value: &str) {
 }
 
 /// Days since 1970 as a calendar date.
-fn date(timestamp: u64) -> String {
+pub(crate) fn date(timestamp: u64) -> String {
     let days = (timestamp / 86_400) as i64;
     let seconds = timestamp % 86_400;
     // Civil from days (proleptic Gregorian).

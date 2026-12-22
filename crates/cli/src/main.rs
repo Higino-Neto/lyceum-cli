@@ -24,10 +24,10 @@ The format of an input is recognised by its content; that of OUTPUT, by its
 extension. With --to, every INPUT is converted, folders included with all the
 books inside them, and each new book goes next to its source or into DIR.
 INPUT may be the folder of an unpacked book, and OUTPUT a folder (book/) for
-one. A dash stands for standard input or output. polish converts as convert does,
-and also takes out the files nothing uses and packs pictures tighter without
-losing a pixel; with any option above it also changes the book, as with
---punctuation typographic.";
+one. A dash stands for standard input or output. polish converts as convert
+does, and also takes out the files nothing uses and packs pictures tighter
+without losing a pixel; with any option above it also changes the book, as
+with --punctuation typographic.";
 
 const GENERAL: &str = "\
 Options:

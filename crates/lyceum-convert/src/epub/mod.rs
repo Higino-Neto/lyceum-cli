@@ -1,11 +1,13 @@
-//! EPUB 2 and 3 in, EPUB 3 out.
+//! EPUB 2 and 3 in, EPUB 3 or 2 out.
 mod fonts;
 mod kobo;
 mod navigation;
+mod old;
 mod package;
 mod read;
 mod write;
 
+pub(crate) use old::write as write_old;
 pub(crate) use read::read;
 pub(crate) use write::{metadata_opf, write, Flavour};
 

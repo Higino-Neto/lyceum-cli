@@ -53,6 +53,8 @@ pub struct Options {
     /// Takes out files nothing uses and packs pictures tighter, losing nothing.
     pub polish: bool,
     pub footer: Option<String>,
+    /// EPUB 2 in place of EPUB 3, for readers and shops that take nothing newer.
+    pub epub_2: bool,
     /// The way to the files next to the source, for a page or a package
     /// (HTML, Markdown, OPF) that names them. Without it they are missing.
     pub nearby: Option<crate::Nearby>,
@@ -209,8 +211,9 @@ pub const CHOICES: &[Choice] = &[
         "draw-cover",
         "yes|no",
         "A book without a cover gets one drawn with its title and author (default: yes)",
-        &[Format::Epub, Format::Kepub, Format::Azw3],
+        &[Format::Epub, Format::Kepub, Format::Azw3, Format::Mobi],
     ),
+    only("epub-version", "3|2", "Version of an EPUB: 2 is for old readers (default: 3)", &[Format::Epub]),
     only(
         "page",
         "SIZE",
@@ -320,6 +323,11 @@ impl Options {
                 "plain" | "straight" => self.punctuation = crate::book::Punctuation::Plain,
                 "kept" | "keep" | "" => self.punctuation = crate::book::Punctuation::Kept,
                 _ => return bad("typographic or plain"),
+            },
+            "epub-version" => match value.trim() {
+                "2" | "2.0" | "2.0.1" => self.epub_2 = true,
+                "3" | "3.0" | "3.2" | "3.3" | "" => self.epub_2 = false,
+                _ => return bad("2 or 3"),
             },
             "polish" => match yes_or_no(value) {
                 Some(polish) => self.polish = polish,
@@ -440,6 +448,7 @@ mod tests {
                 "SIZE" => "a5",
                 "DEVICE" => "kobo",
                 "yes|no" => "yes",
+                "3|2" => "2",
                 "typographic|plain" => "plain",
                 "indent|space" => "space",
                 "LIST" => "color",
