@@ -5,6 +5,8 @@ pub mod encoding;
 pub(crate) mod gate;
 pub(crate) mod input;
 pub(crate) mod json;
+pub(crate) mod locale;
+pub(crate) mod lzx;
 pub mod media;
 pub mod numbers;
 pub mod path;

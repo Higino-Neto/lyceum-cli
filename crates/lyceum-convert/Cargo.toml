@@ -17,6 +17,7 @@ system-fonts = ["resvg/system-fonts"]
 brotli-decompressor = "6.4.2"
 chardetng = "0.1"
 crc32fast = "1"
+djvu-rs = { version = "=1.0.0-rc.3", default-features = false, features = ["pdf", "parallel"] }
 encoding_rs = "0.8"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 hayro = "0.10"

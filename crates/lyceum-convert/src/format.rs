@@ -9,7 +9,7 @@ use crate::util::archives;
 use crate::util::input::Input;
 use crate::util::zip::{self, Archive, Packed};
 use crate::{
-    comic, docbook, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Finished, Options,
+    chm, comic, docbook, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Finished, Options,
 };
 use std::fmt;
 use std::io::Write;
@@ -67,10 +67,14 @@ pub enum Format {
     Docbook,
     /// A web page saved with its files in one.
     Mhtml,
+    /// Microsoft's compiled help.
+    Chm,
+    /// Scanned pages, with the text recognised on them.
+    Djvu,
 }
 
 impl Format {
-    pub const ALL: [Format; 28] = [
+    pub const ALL: [Format; 30] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -99,6 +103,8 @@ impl Format {
         Format::Ipynb,
         Format::Docbook,
         Format::Mhtml,
+        Format::Chm,
+        Format::Djvu,
     ];
 
     /// File extension, without the dot.
@@ -137,6 +143,8 @@ impl Format {
             Format::Ipynb => &["ipynb"],
             Format::Docbook => &["docbook", "dbk"],
             Format::Mhtml => &["mhtml", "mht"],
+            Format::Chm => &["chm"],
+            Format::Djvu => &["djvu", "djv"],
         }
     }
 
@@ -199,6 +207,12 @@ impl Format {
                 return Some(Format::Azw4);
             }
             return Some(if mobi::has_kf8(input.bytes()) { Format::Azw3 } else { Format::Mobi });
+        }
+        if data.starts_with(b"ITSF") {
+            return Some(Format::Chm);
+        }
+        if pdf::djvu::is_djvu(data) {
+            return Some(Format::Djvu);
         }
         if rtf::is_rtf(data) {
             return Some(Format::Rtf);
@@ -347,7 +361,18 @@ impl fmt::Display for Format {
             Format::Ipynb => "Jupyter",
             Format::Docbook => "DocBook",
             Format::Mhtml => "MHTML",
+            Format::Chm => "CHM",
+            Format::Djvu => "DjVu",
         })
+    }
+}
+
+/// The pages of a book that is a print already, as a PDF.
+pub(crate) fn printed(input: &Input) -> Result<Option<Vec<u8>>, Error> {
+    match Format::detect_input(input) {
+        Some(Format::Azw4) => Ok(mobi::replica(input.bytes()).map(<[u8]>::to_vec)),
+        Some(Format::Djvu) => pdf::djvu::printed(input.bytes()).map(Some),
+        _ => Ok(None),
     }
 }
 
@@ -360,6 +385,8 @@ pub(crate) fn read(format: Format, input: &Input, warnings: &mut Vec<Warning>) -
         Format::Pdf => pdf::read(input, warnings),
         Format::Html | Format::Htmlz => html::read(input, warnings),
         Format::Mhtml => html::mhtml::read(input.bytes(), warnings),
+        Format::Chm => chm::read(input.bytes(), warnings),
+        Format::Djvu => pdf::djvu::read(input.bytes(), warnings),
         Format::Docbook => docbook::read(input, warnings),
         Format::Azw4 => {
             let pdf = mobi::replica(input.bytes()).ok_or(Error::Damaged("the file holds no PDF"))?;

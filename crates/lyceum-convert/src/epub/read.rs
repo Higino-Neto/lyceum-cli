@@ -35,7 +35,7 @@ fn loose(input: &Input) -> Result<Archive, Error> {
 }
 
 /// The same for the files of an EPUB that came some other way.
-fn read_archive(archive: Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+pub(crate) fn read_archive(archive: Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let obfuscated = fonts::obfuscated(&archive)?;
     let found = package_path(&archive)?;
     let (package_path, opf) = match archive.read(&found) {

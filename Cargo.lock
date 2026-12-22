@@ -301,6 +301,94 @@ dependencies = [
 ]
 
 [[package]]
+name = "djvu-bitmap"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43ea149f8b73da215d53657bcfe10a9df00c194f61b0bb5ab888e57c3719b20f"
+
+[[package]]
+name = "djvu-bzz"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28ebb9742630d251fb25d3be4e22c0ca86abf9e3adb81296e8d7b5b194f71f00"
+dependencies = [
+ "djvu-zp",
+ "rayon",
+ "thiserror",
+]
+
+[[package]]
+name = "djvu-iff"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7a7c5ac7808a0047cbf8c6a313de05ca9bbd1bd0cb5815e5b500b5bd1bc5224"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "djvu-iw44"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd0f12d11394e8cbe078a59ac96a29b0ed343aca1fbd316a3324913e43ca893e"
+dependencies = [
+ "djvu-pixmap",
+ "djvu-zp",
+ "rayon",
+ "thiserror",
+ "wide",
+]
+
+[[package]]
+name = "djvu-jb2"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d282b43ce1d971e891f3e4a08abde08e5f39c1140b6f0dae288d903f6dc04288"
+dependencies = [
+ "djvu-bitmap",
+ "djvu-zp",
+ "rayon",
+ "thiserror",
+]
+
+[[package]]
+name = "djvu-pixmap"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "908b80fb6970645ddb3aa45100af00ee65462e8637d54a13a9dab6cb597b0c44"
+
+[[package]]
+name = "djvu-rs"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beb3891301cbde65121d5e5042ba31f0f2a2655719e83d839a74a488bafe7eda"
+dependencies = [
+ "djvu-bitmap",
+ "djvu-bzz",
+ "djvu-iff",
+ "djvu-iw44",
+ "djvu-jb2",
+ "djvu-pixmap",
+ "djvu-zp",
+ "jpeg-encoder",
+ "miniz_oxide 0.9.1",
+ "png",
+ "rayon",
+ "thiserror",
+ "wide",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "djvu-zp"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a68c285d73415a84b5d0f33ca5180930c765caafb681b7c7770d58cbdf511da"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -718,6 +806,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -856,6 +950,7 @@ dependencies = [
  "brotli-decompressor 6.4.2",
  "chardetng",
  "crc32fast",
+ "djvu-rs",
  "encoding_rs",
  "flate2",
  "hayro",
@@ -1917,6 +2012,15 @@ checksum = "471d1c1645d361eb782a1650b1786a8fb58dd625e681a04c09f5ff7c8764a7b0"
 dependencies = [
  "hashbrown 0.14.5",
  "once_cell",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]

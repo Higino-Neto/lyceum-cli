@@ -16,6 +16,7 @@
 //! whatever a document asks for. To change a book on the way, use [`read`] and
 //! [`write()`] and edit the [`Book`] in between.
 pub mod book;
+mod chm;
 mod comic;
 mod css;
 mod docbook;
@@ -156,6 +157,13 @@ fn run(
     out: &mut dyn std::io::Write,
 ) -> Result<Finished, Error> {
     input.nearby = options.nearby.clone();
+    // Pages drawn once and for all stay as they are drawn.
+    if to == Format::Pdf {
+        if let Some(pages) = format::printed(&input)? {
+            out.write_all(&pages).map_err(Error::output)?;
+            return Ok(Finished::default());
+        }
+    }
     let (mut book, mut warnings) = read_input(&input, named)?;
     // What was read whole is not needed any more; pieces are read as they go.
     let input = input.close();

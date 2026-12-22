@@ -28,6 +28,11 @@ pub fn decode(bytes: &[u8]) -> String {
 /// declaration (XML or HTML), as UTF-8 if it is valid, else by what its bytes
 /// look like.
 pub fn decode_guessing(bytes: &[u8]) -> String {
+    decode_or(bytes, None)
+}
+
+/// The same, with an encoding to use where nothing else is known.
+pub fn decode_or(bytes: &[u8], usual: Option<&'static Encoding>) -> String {
     let marked = Encoding::for_bom(bytes).map(|(encoding, _)| encoding);
     let known = marked.or_else(|| declared(bytes)).or_else(|| html_charset(bytes));
     if let Some(encoding) = known {
@@ -35,6 +40,9 @@ pub fn decode_guessing(bytes: &[u8]) -> String {
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
         return text.to_owned();
+    }
+    if let Some(usual) = usual {
+        return usual.decode(bytes).0.into_owned();
     }
     let mut detector = chardetng::EncodingDetector::new();
     detector.feed(bytes, true);

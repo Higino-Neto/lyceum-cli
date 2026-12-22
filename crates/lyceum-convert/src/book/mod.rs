@@ -20,6 +20,7 @@ mod jacket;
 mod language;
 mod links;
 pub(crate) mod metadata;
+pub(crate) mod pack;
 mod polish;
 mod split;
 mod start;

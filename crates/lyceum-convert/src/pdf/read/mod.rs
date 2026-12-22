@@ -6,6 +6,7 @@
 //! chapters (`structure`), all to HTML (`html`). `tables`, `figures` and
 //! `formulas` take from the page what is not running text.
 mod blocks;
+pub(crate) mod djvu;
 mod document;
 mod extract;
 mod figures;
@@ -18,14 +19,14 @@ mod render;
 mod structure;
 mod tables;
 
-use crate::book::{Book, Chapter, PageMark, Resource, Style, TocEntry};
+use crate::book::{Book, Chapter, Metadata, PageMark, Resource, Style, TocEntry};
 use crate::error::Error;
 use crate::markup::parse_content;
 use crate::report::Warning;
 use crate::util::input::Input;
 use crate::util::text::push_text;
 use blocks::{Block, Content, Habits};
-use document::{Directory, Place, Target};
+use document::{Directory, OutlineItem, Place, Target};
 use extract::{Area, Page};
 use hayro::hayro_interpret::InterpreterCache;
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
@@ -48,12 +49,35 @@ pub fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
         return Err(Error::Damaged("this PDF has no pages"));
     }
     let directory = Directory::new(&pdf);
-    let mut metadata = directory.metadata();
+    let metadata = directory.metadata();
     let targets = targets(&pdf, &directory);
     let pages = extract_pages(&pdf, &targets, warnings);
     let labels = directory.labels();
     let outline = directory.outline();
+    let gathered = Gathered { metadata, targets, pages, labels, outline };
+    assemble(gathered, &pdf, warnings)
+}
 
+/// All that a file of pages says, before anything is made of it.
+struct Gathered {
+    metadata: Metadata,
+    /// The links of each page.
+    targets: Vec<Vec<Target>>,
+    pages: Vec<Page>,
+    /// The number of each page, if the file knows it.
+    labels: Option<Vec<String>>,
+    outline: Vec<OutlineItem>,
+}
+
+/// What can draw the pages of a file.
+trait Drawer: Sync {
+    fn areas(&self, page: usize, list: &[(Area, Wanted)]) -> Vec<(Key, Option<render::Picture>)>;
+    /// The first page, as a JPEG some pixels high.
+    fn cover(&self, height: f32) -> Option<Vec<u8>>;
+}
+
+fn assemble(gathered: Gathered, drawer: &dyn Drawer, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let Gathered { mut metadata, targets, pages, labels, outline } = gathered;
     let scans: Vec<bool> = pages.iter().map(figures::is_scan).collect();
     let pictured = pages
         .iter()
@@ -70,7 +94,7 @@ pub fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     // Blocks moved again: find the entries once more by the titles they mark.
     let entries = relocate(entries, &blocks);
 
-    let images = draw(&pdf, &blocks, warnings);
+    let images = draw(drawer, &blocks, warnings);
     if metadata.title.is_empty() {
         metadata.title = first_title(&blocks);
     }
@@ -569,7 +593,7 @@ enum Wanted {
 }
 
 /// Draws or copies every picture the blocks ask for.
-fn draw(pdf: &Pdf, blocks: &[Block], warnings: &mut Vec<Warning>) -> Images {
+fn draw(drawer: &dyn Drawer, blocks: &[Block], warnings: &mut Vec<Warning>) -> Images {
     let mut wanted: FxHashMap<usize, Vec<(Area, Wanted)>> = FxHashMap::default();
     for block in blocks {
         for line in block.lines() {
@@ -586,34 +610,17 @@ fn draw(pdf: &Pdf, blocks: &[Block], warnings: &mut Vec<Warning>) -> Images {
     const COVER_HEIGHT: f32 = 1400.0;
     let mut pages: Vec<(usize, Vec<(Area, Wanted)>)> = wanted.into_iter().collect();
     pages.sort_by_key(|p| p.0);
-    let mut drawn: Vec<(Key, Option<render::Picture>)> = pages
-        .par_iter()
-        .flat_map_iter(|(number, list)| {
-            let page = &pdf.pages()[*number];
-            let work = || draw_page(page, *number, list);
-            catch_unwind(AssertUnwindSafe(work)).unwrap_or_default()
-        })
-        .collect();
+    let one = |(number, list): &(usize, Vec<(Area, Wanted)>)| drawer.areas(*number, list);
+    let mut drawn: Vec<(Key, Option<render::Picture>)> = pages.par_iter().flat_map_iter(one).collect();
     let cover = {
-        let page = &pdf.pages()[0];
-        let (width, height) = page.render_dimensions();
-        let area = Area::new(0.0, 0.0, width, height);
-        let own = drawn.iter().position(|d| d.0 == key(0, &area) && d.1.is_some());
-        let work = || {
-            let jpeg = |picture| crate::images::jpeg(&picture, 85).ok();
-            let data = render::areas(page, &[area], (COVER_HEIGHT / height).min(4.0), jpeg).pop()???;
-            Some(render::Picture { data, media_type: "image/jpeg" })
-        };
+        let own = drawn.iter().position(|d| d.0 == key(0, &Area::default()) && d.1.is_some());
         match own {
             Some(i) => Some(drawn[i].0),
-            None => {
-                let picture = catch_unwind(AssertUnwindSafe(work)).ok().flatten();
-                picture.map(|p| {
-                    let key = (usize::MAX, 0, 0);
-                    drawn.push((key, Some(p)));
-                    key
-                })
-            }
+            None => drawer.cover(COVER_HEIGHT).map(|data| {
+                let key = (usize::MAX, 0, 0);
+                drawn.push((key, Some(render::Picture { data, media_type: "image/jpeg" })));
+                key
+            }),
         }
     };
     let mut images = Images { files: Vec::new(), names: FxHashMap::default(), cover: None };
@@ -656,6 +663,22 @@ fn draw(pdf: &Pdf, blocks: &[Block], warnings: &mut Vec<Warning>) -> Images {
 /// Pixels to a point: formulas are small and need to stay sharp.
 const FORMULA_SCALE: f32 = 4.0;
 const FIGURE_SCALE: f32 = 2.8;
+
+impl Drawer for Pdf {
+    fn areas(&self, page: usize, list: &[(Area, Wanted)]) -> Vec<(Key, Option<render::Picture>)> {
+        let work = || draw_page(&self.pages()[page], page, list);
+        catch_unwind(AssertUnwindSafe(work)).unwrap_or_default()
+    }
+
+    fn cover(&self, height: f32) -> Option<Vec<u8>> {
+        let page = &self.pages()[0];
+        let (width, tall) = page.render_dimensions();
+        let area = Area::new(0.0, 0.0, width, tall);
+        let jpeg = |picture| crate::images::jpeg(&picture, 85).ok();
+        let work = || render::areas(page, &[area], (height / tall).min(4.0), jpeg).pop()??;
+        catch_unwind(AssertUnwindSafe(work)).ok().flatten()
+    }
+}
 
 fn draw_page<'a>(
     page: &'a hayro::hayro_syntax::page::Page<'a>,

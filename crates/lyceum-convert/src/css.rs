@@ -31,6 +31,23 @@ pub(crate) fn edit(css: &str, editor: &mut impl Editor) -> String {
     parser.out
 }
 
+/// Whether each block of a sheet ends; after one that does not, browsers and
+/// checkers part ways.
+pub(crate) fn is_closed(css: &str) -> bool {
+    let css = without_comments(css);
+    let (mut at, mut depth) = (0, 0usize);
+    while let Some(b) = css.as_bytes().get(at) {
+        match b {
+            b'"' | b'\'' => at += string_end(&css[at..]) - 1,
+            b'{' => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        at += 1;
+    }
+    depth == 0
+}
+
 /// Edits the value of a `style` attribute.
 pub(crate) fn edit_inline(style: &str, editor: &mut impl Editor) -> String {
     let css = without_comments(style);

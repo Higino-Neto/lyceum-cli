@@ -79,6 +79,7 @@ pub(crate) fn parse_content(source: String) -> Option<Content> {
     };
     let (mut document, harvest) = result;
     document.lift_blocks();
+    document.mend_lists();
     let Harvest { title, styles, viewport, removed, mended } = harvest.unwrap_or_default();
     Some(Content {
         document,

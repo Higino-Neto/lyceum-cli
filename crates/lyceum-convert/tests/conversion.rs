@@ -680,3 +680,132 @@ fn old_kindles_and_old_readers() {
         }
     }
 }
+
+/// A help file whose files are not packed.
+fn help(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let number = |n: usize| [(n >> 14) as u8 | 128, (n >> 7) as u8 | 128, n as u8 & 127];
+    let (mut list, mut content) = (Vec::new(), Vec::new());
+    for (name, data) in files {
+        list.push(name.len() as u8);
+        list.extend_from_slice(name.as_bytes());
+        list.push(0);
+        list.extend(number(content.len()));
+        list.extend(number(data.len()));
+        content.extend_from_slice(data);
+    }
+    const CHUNK: usize = 4096;
+    let mut out = vec![0; 0x60];
+    out[..4].copy_from_slice(b"ITSF");
+    out[4] = 3;
+    out[0x14..0x18].copy_from_slice(&0x419u32.to_le_bytes());
+    out[0x48] = 0x60;
+    out[0x58..0x5c].copy_from_slice(&((0x60 + 0x54 + CHUNK) as u32).to_le_bytes());
+    let mut directory = vec![0; 0x54];
+    directory[..4].copy_from_slice(b"ITSP");
+    directory[8] = 0x54;
+    directory[16..20].copy_from_slice(&(CHUNK as u32).to_le_bytes());
+    directory[44] = 1;
+    let mut chunk = vec![0; 20];
+    chunk[..4].copy_from_slice(b"PMGL");
+    chunk[4..8].copy_from_slice(&((CHUNK - 20 - list.len()) as u32).to_le_bytes());
+    chunk.extend(list);
+    chunk.resize(CHUNK, 0);
+    [out, directory, chunk, content].concat()
+}
+
+#[test]
+fn reads_compiled_help() {
+    let list = b"<ul><li><object type='text/sitemap'><param name='Name' value='A &amp; B'><param name='Local' value='Two.htm#x'></object>\
+        <ul><li><object type='text/sitemap'><param name='Name' value='\xcf\xf0\xe8'><param name='Local' value='one.htm'></object></ul></ul>";
+    let mut system = vec![3, 0, 0, 0, 3, 0, 5, 0];
+    system.extend_from_slice(b"Help\0");
+    let file = help(&[
+        ("/#SYSTEM", &system),
+        ("/list.hhc", list),
+        (
+            "/one.htm",
+            b"<p>\xcf\xf0\xe8\xe2\xe5\xf2 <a href='mk:@MSITStore:C:\\a.chm::/two.htm'>there</a><li>loose",
+        ),
+        ("/three.htm", b"<p>not listed"),
+        ("/two.htm", b"<ul><p id=x>second<li>item</ul>"),
+        ("/frames.htm", b"<frameset><frame src='one.htm'></frameset>"),
+    ]);
+    assert_eq!(Format::detect(&file), Some(Format::Chm));
+    let (book, warnings) = read(&file).unwrap();
+    assert_eq!(warnings, []);
+    assert_eq!((book.metadata.title.as_str(), book.metadata.language()), ("Help", "ru"));
+    let toc: Vec<_> = book.toc.iter().map(|t| (t.title.as_str(), t.href.as_str(), t.level)).collect();
+    assert_eq!(toc, [("A & B", "/two.htm#x", 1), ("При", "/one.htm", 2)]);
+    let text = write(&book, Format::Txt, &Options::default()).unwrap().data;
+    let text = String::from_utf8(text).unwrap();
+    let places = ["second", "item", "Привет there", "loose", "not listed"].map(|p| text.find(p).unwrap());
+    assert!(places.is_sorted(), "{text}");
+    for end in (0..file.len()).step_by(97) {
+        let _ = read(&file[..end]);
+    }
+}
+
+#[test]
+fn reads_the_text_of_scans() {
+    // One page of 600 by 800 dots; the boxes of words with a tail reach lower.
+    let lines = [
+        "The people of the village were divi-",
+        "ded that year about the bridge, and",
+        "nobody could say why the old mayor",
+        "kept so quiet when they asked him.",
+    ];
+    let text = lines.join("\n");
+    let mut zones: Vec<u8> = vec![0, 0, text.len() as u8];
+    zones.extend_from_slice(text.as_bytes());
+    zones.push(1);
+    let mut zone = |kind: u8, place: [i32; 4], start: i32, length: usize, children: usize| {
+        zones.push(kind);
+        for value in place.into_iter().chain([start]) {
+            zones.extend_from_slice(&((value + 0x8000) as u16).to_be_bytes());
+        }
+        zones.extend_from_slice(&(length as u32).to_be_bytes()[1..]);
+        zones.extend_from_slice(&(children as u32).to_be_bytes()[1..]);
+    };
+    zone(1, [0, 0, 600, 800], 0, text.len(), lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        let words: Vec<&str> = line.split(' ').collect();
+        let place = if i == 0 { [50, 50, 500, 30] } else { [0, 15, 500, 30] };
+        zone(5, place, i32::from(i > 0), line.len(), words.len());
+        for (n, word) in words.iter().enumerate() {
+            let tail = if word.contains(['p', 'g', 'y', 'q', ',']) { 0 } else { 7 };
+            let before = n.checked_sub(1).map(|b| words[b].contains(['p', 'g', 'y', 'q', ',']));
+            // Each place counts from the one before: the first from the top, the rest from the bottom.
+            let y = match before {
+                None => 0,
+                Some(true) => tail,
+                Some(false) => tail - 7,
+            };
+            let height = 30 - tail;
+            zone(
+                6,
+                [if n == 0 { 0 } else { 12 }, y, 12 * word.len() as i32, height],
+                i32::from(n > 0),
+                word.len(),
+                0,
+            );
+        }
+    }
+    let chunk = |name: &[u8], data: &[u8]| {
+        let mut out = [name, &(data.len() as u32).to_be_bytes(), data].concat();
+        out.resize(out.len() + data.len() % 2, 0);
+        out
+    };
+    let info = [2, 88, 3, 32, 24, 0, 100, 0, 22, 1];
+    let pages = [b"DJVU".to_vec(), chunk(b"INFO", &info), chunk(b"TXTa", &zones)].concat();
+    let file = [b"AT&T".to_vec(), chunk(b"FORM", &pages)].concat();
+    assert_eq!(Format::detect(&file), Some(Format::Djvu));
+    let pdf = convert(&file, Format::Pdf, &Options::default()).unwrap().data;
+    assert!(pdf.starts_with(b"%PDF"));
+    for end in 0..file.len() {
+        let _ = read(&file[..end]);
+    }
+    let (book, _) = read(&file).unwrap();
+    let text = write(&book, Format::Txt, &Options::default()).unwrap().data;
+    let text = String::from_utf8(text).unwrap();
+    assert!(text.contains("were divided that year about the bridge, and nobody could"), "{text}");
+}
