@@ -1,27 +1,52 @@
 # lyceum-cli
 
-Converts e-books, fast and without losing what is in them. One command that needs
-nothing else installed, a Rust library and a WebAssembly package, free to use inside
-any program.
+**Converts e-books up to 200 times faster than Calibre, and writes cleaner files.**
+EPUB, Kindle, PDF, Word and nine more formats, in one 25 MB program that needs nothing
+else installed. Free to use inside any product, closed ones too.
 
 ```sh
 lyceum-cli convert book.pdf book.epub
 ```
 
-*War and Peace*, 580,000 words, on the same laptop:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/speed-dark.svg">
+  <img src="docs/speed-light.svg" alt="Seconds to convert War and Peace. DOCX to EPUB: lyceum-cli 0.15, LibreOffice 5.4, Pandoc 6.8, Calibre 31.7. EPUB to PDF: lyceum-cli 0.64, MuPDF 1.4, Calibre 29.3. PDF to EPUB: lyceum-cli 0.40, Calibre 14.7. EPUB to AZW3: lyceum-cli 0.04, boko 0.09, Calibre 3.7.">
+</picture>
 
-| Seconds | lyceum-cli | boko | MuPDF | LibreOffice | Pandoc | Calibre |
-|---|---|---|---|---|---|---|
-| PDF to EPUB | **0.5** | – | – | – | – | 15.9 |
-| EPUB to PDF | **0.6** | – | 1.4 | – | needs a PDF engine | 29.1 |
-| EPUB to AZW3 (Kindle) | **0.04** | 0.08 | – | – | – | 4.0 |
-| EPUB to EPUB | **0.03** | 0.07 | – | – | 13.5 | 3.3 |
-| EPUB to DOCX | **0.09** | – | – | – | 11.1 | 9.6 |
-| DOCX to EPUB | **0.15** | – | – | 5.4 | 6.8 | 31.9 |
-| DOCX to PDF | **0.6** | – | not tried | 9.4 | needs a PDF engine | 54.5 |
+## How much faster
 
-The fastest of three runs, whole process, with every program's own settings: this one
-uses up to 8 processor threads. [How it was measured](docs/comparison.md).
+Over every conversion that both programs can do, from a short novel to the complete
+Shakespeare:
+
+| Against | Typically | At most | Conversions |
+|---|---|---|---|
+| **Calibre** | **39× faster** | **208×**, *War and Peace* from DOCX to EPUB | 27 |
+| **Pandoc** | **43× faster** | **466×**, *War and Peace* from EPUB to EPUB | 10 |
+| **LibreOffice** | **27× faster** | **35×**, *War and Peace* from DOCX to EPUB | 4 |
+| **MuPDF** | **2× faster** | **3×**, Shakespeare from EPUB to PDF | 4 |
+| **boko** | about the same | **2.6× faster** on long books, up to 3.4× slower on short ones | 8 |
+
+All 27 conversions together take Calibre 5 minutes, and lyceum-cli 7 seconds.
+
+## And the quality
+
+| | lyceum-cli | Calibre | Pandoc | boko |
+|---|---|---|---|---|
+| Errors in four books, EPUB to EPUB ¹ | **0** | 294 | 1,376 | 4 |
+| Errors in seven books, PDF to EPUB ¹ | **0** | 112 | – | – |
+| Words lost, EPUB to EPUB | **0** | **0** | **0** | **0** |
+| Paragraphs that come whole out of a PDF ² | **94 %** | 92 % | – | – |
+| Links that survive a PDF ³ | **559 of 560** | 503 of 560 | – | – |
+| Chapters found in a PDF without an outline ⁴ | 29 of 63 | **60 of 63** | – | – |
+| Memory, *War and Peace* from EPUB to EPUB | 98 MB | 149 MB | 473 MB | **8 MB** |
+
+¹ Counted by EPUBCheck, the official validator. The four original EPUBs have 5 errors.
+² Average of six PDFs; Calibre is slightly better on *War and Peace*.
+³ The three PDFs that have links.
+⁴ The worst case measured, *Pride and Prejudice*.
+
+Ryzen 7 5800H, whole process, each program with its own defaults; this one uses up to 8
+threads. [Every number, and the script to repeat them](docs/comparison.md).
 
 **Status: early.** The interface may still change.
 
@@ -81,35 +106,22 @@ MIT or Apache 2.0, at your choice, so closed and commercial programs can use it 
 `lyceum-cli --list-formats` prints the same list, and `lyceum-cli --help` every
 option.
 
-## Against the alternatives
+## What each one does
 
-| | lyceum-cli | Calibre `ebook-convert` | Pandoc | boko | LibreOffice | MuPDF `mutool` |
+| | lyceum-cli | Calibre | Pandoc | boko | LibreOffice | MuPDF |
 |---|---|---|---|---|---|---|
-| EPUB in, out | yes, yes | yes, yes | yes, yes | yes, yes | no, yes | yes, no |
-| Kindle AZW3 in, out | yes, yes | yes, yes | no | yes, yes | no | not tried |
-| Kindle KFX | no | with plugins | no | **yes** | no | no |
-| PDF to EPUB | yes | yes | no | no | no | no |
-| To PDF | yes | yes | with another program | no | yes | yes |
-| DOCX in, out | yes, yes | yes, yes | yes, yes | no | yes, yes | not tried |
-| Other formats | a few | **the most e-book formats** | **the most document formats** | few | office formats | few |
-| Size on disk | 25 MB | 390 MB | 168 MB | 9 MB | over 300 MB | 57 MB |
+| EPUB in, out | ✓ ✓ | ✓ ✓ | ✓ ✓ | ✓ ✓ | – ✓ | ✓ – |
+| Kindle AZW3 in, out | ✓ ✓ | ✓ ✓ | – | ✓ ✓ | – | not tried |
+| Kindle KFX | – | with plugins | – | **✓** | – | – |
+| PDF to EPUB | ✓ | ✓ | – | – | – | – |
+| To PDF | ✓ | ✓ | with another program | – | ✓ | ✓ |
+| DOCX in, out | ✓ ✓ | ✓ ✓ | ✓ ✓ | – | ✓ ✓ | not tried |
+| Other formats | a few | **most e-book formats** | **most document formats** | few | office formats | few |
+| Size on disk | 25 MB | 390 MB | 168 MB | **9 MB** | over 300 MB | 57 MB |
 | Library | Rust, WebAssembly | Python, inside Calibre | Haskell | Rust, WebAssembly | UNO | C |
-| Licence | MIT or Apache 2.0 | GPL 3 | GPL 2 or later | GPL 3 or later | MPL 2.0 | AGPL 3 or commercial |
+| Licence | **MIT or Apache 2.0** | GPL 3 | GPL 2 or later | GPL 3 or later | MPL 2.0 | AGPL 3 or commercial |
 
-What the measurements say, besides speed:
-
-- **Valid files.** EPUBCheck finds no error in any EPUB written here. From the same
-  four EPUBs, which have one or two errors each, boko leaves 1, Calibre 57 to 123 and
-  Pandoc 14 to 843. From DOCX, all the programs write valid EPUBs.
-- **Text.** Nobody loses it. All keep every word from EPUB to EPUB and to DOCX, and at
-  least 99.9 % in PDF.
-- **Paragraphs out of a PDF** come whole about as often as with Calibre: 90.0 to 99.0 %
-  here and 87.7 to 99.4 % there, over six PDFs. It is better on two of the books, and
-  Calibre on the other.
-- **Memory.** This is the weak side: 50 to 580 MB, where boko takes 7 to 71 and MuPDF
-  32 to 248.
-
-[All the numbers, and how to repeat them](docs/comparison.md).
+[What the others do and this one does not](docs/parity.md), and what comes next.
 
 ### When to take something else
 
@@ -184,6 +196,7 @@ text, links, contents and tags for screen readers.
 
 [Using it inside another program](docs/embedding.md) ·
 [Comparison](docs/comparison.md) ·
+[What is missing](docs/parity.md) ·
 [Architecture and how to add a format](docs/architecture.md) ·
 [Principles](docs/principles.md) · [Measurements](docs/measurements.md)
 

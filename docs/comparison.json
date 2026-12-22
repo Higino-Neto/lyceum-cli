@@ -1,0 +1,1240 @@
+[
+ {
+  "task": "epub-epub",
+  "book": "Alice in Wonderland",
+  "tool": "lyceum-cli",
+  "seconds": 0.0113,
+  "megabytes": 62,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Alice in Wonderland",
+  "tool": "Calibre",
+  "seconds": 0.5729,
+  "megabytes": 108,
+  "errors": "57",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 2,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Alice in Wonderland",
+  "tool": "Pandoc",
+  "seconds": 0.2843,
+  "megabytes": 165,
+  "errors": "14",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 19,
+   "headings": 21,
+   "pictures": 2,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Alice in Wonderland",
+  "tool": "boko",
+  "seconds": 0.0063,
+  "megabytes": 7,
+  "errors": "1",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "lyceum-cli",
+  "seconds": 0.0496,
+  "megabytes": 224,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "Calibre",
+  "seconds": 1.6562,
+  "megabytes": 150,
+  "errors": "123",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 166,
+   "links": 166,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "Pandoc",
+  "seconds": 2.0182,
+  "megabytes": 244,
+  "errors": "135",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 67,
+   "headings": 68,
+   "pictures": 166,
+   "links": 166,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "boko",
+  "seconds": 0.0312,
+  "megabytes": 8,
+  "errors": "1",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "War and Peace",
+  "tool": "lyceum-cli",
+  "seconds": 0.029,
+  "megabytes": 98,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "War and Peace",
+  "tool": "Calibre",
+  "seconds": 3.3052,
+  "megabytes": 149,
+  "errors": "57",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 2,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "War and Peace",
+  "tool": "Pandoc",
+  "seconds": 13.5039,
+  "megabytes": 473,
+  "errors": "384",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 389,
+   "headings": 389,
+   "pictures": 2,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "War and Peace",
+  "tool": "boko",
+  "seconds": 0.0762,
+  "megabytes": 8,
+  "errors": "1",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Shakespeare, complete",
+  "tool": "lyceum-cli",
+  "seconds": 0.0608,
+  "megabytes": 198,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 1169,
+   "headings": 1171,
+   "pictures": 1,
+   "links": 842,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 1169,
+   "headings": 1171,
+   "pictures": 1,
+   "links": 842,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Shakespeare, complete",
+  "tool": "Calibre",
+  "seconds": 9.8124,
+  "megabytes": 367,
+  "errors": "57",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 1169,
+   "headings": 1171,
+   "pictures": 2,
+   "links": 842,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 1169,
+   "headings": 1171,
+   "pictures": 1,
+   "links": 842,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Shakespeare, complete",
+  "tool": "Pandoc",
+  "seconds": 24.2049,
+  "megabytes": 807,
+  "errors": "843",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 1131,
+   "headings": 1173,
+   "pictures": 2,
+   "links": 842,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 1169,
+   "headings": 1171,
+   "pictures": 1,
+   "links": 842,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-epub",
+  "book": "Shakespeare, complete",
+  "tool": "boko",
+  "seconds": 0.1235,
+  "megabytes": 9,
+  "errors": "1",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 1169,
+   "headings": 1171,
+   "pictures": 1,
+   "links": 842,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 1169,
+   "headings": 1171,
+   "pictures": 1,
+   "links": 842,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Alice in Wonderland",
+  "tool": "lyceum-cli",
+  "seconds": 0.0272,
+  "megabytes": 57,
+  "errors": "–",
+  "kept": "0.06 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Alice in Wonderland",
+  "tool": "Calibre",
+  "seconds": 0.6545,
+  "megabytes": 136,
+  "errors": "–",
+  "kept": "0.04 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Alice in Wonderland",
+  "tool": "boko",
+  "seconds": 0.0079,
+  "megabytes": 9,
+  "errors": "–",
+  "kept": "0.06 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "lyceum-cli",
+  "seconds": 0.0883,
+  "megabytes": 207,
+  "errors": "–",
+  "kept": "0.01 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "Calibre",
+  "seconds": 1.3416,
+  "megabytes": 212,
+  "errors": "–",
+  "kept": "0.01 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "boko",
+  "seconds": 0.0456,
+  "megabytes": 39,
+  "errors": "–",
+  "kept": "0.01 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "War and Peace",
+  "tool": "lyceum-cli",
+  "seconds": 0.0444,
+  "megabytes": 89,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "War and Peace",
+  "tool": "Calibre",
+  "seconds": 3.7456,
+  "megabytes": 223,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "War and Peace",
+  "tool": "boko",
+  "seconds": 0.0878,
+  "megabytes": 40,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Shakespeare, complete",
+  "tool": "lyceum-cli",
+  "seconds": 0.1037,
+  "megabytes": 193,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Shakespeare, complete",
+  "tool": "Calibre",
+  "seconds": 12.924,
+  "megabytes": 574,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-azw3",
+  "book": "Shakespeare, complete",
+  "tool": "boko",
+  "seconds": 0.2096,
+  "megabytes": 71,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Alice in Wonderland",
+  "tool": "lyceum-cli",
+  "seconds": 0.049,
+  "megabytes": 106,
+  "errors": "–",
+  "kept": "0.09 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Alice in Wonderland",
+  "tool": "Calibre",
+  "seconds": 2.1141,
+  "megabytes": 262,
+  "errors": "–",
+  "kept": "0.07 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Alice in Wonderland",
+  "tool": "MuPDF",
+  "seconds": 0.1004,
+  "megabytes": 32,
+  "errors": "–",
+  "kept": "0.07 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "lyceum-cli",
+  "seconds": 0.2076,
+  "megabytes": 395,
+  "errors": "–",
+  "kept": "0.04 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "Calibre",
+  "seconds": 3.5999,
+  "megabytes": 382,
+  "errors": "–",
+  "kept": "0.03 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "MuPDF",
+  "seconds": 0.4287,
+  "megabytes": 88,
+  "errors": "–",
+  "kept": "0.04 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "War and Peace",
+  "tool": "lyceum-cli",
+  "seconds": 0.6386,
+  "megabytes": 287,
+  "errors": "–",
+  "kept": "0.03 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "War and Peace",
+  "tool": "Calibre",
+  "seconds": 29.3277,
+  "megabytes": 467,
+  "errors": "–",
+  "kept": "0.05 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "War and Peace",
+  "tool": "MuPDF",
+  "seconds": 1.4222,
+  "megabytes": 141,
+  "errors": "–",
+  "kept": "0.04 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Shakespeare, complete",
+  "tool": "lyceum-cli",
+  "seconds": 1.0569,
+  "megabytes": 531,
+  "errors": "–",
+  "kept": "0.01 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Shakespeare, complete",
+  "tool": "Calibre",
+  "seconds": 32.3882,
+  "megabytes": 729,
+  "errors": "–",
+  "kept": "0.02 %"
+ },
+ {
+  "task": "epub-pdf",
+  "book": "Shakespeare, complete",
+  "tool": "MuPDF",
+  "seconds": 3.4712,
+  "megabytes": 249,
+  "errors": "–",
+  "kept": "0.01 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Alice in Wonderland",
+  "tool": "lyceum-cli",
+  "seconds": 0.0134,
+  "megabytes": 44,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Alice in Wonderland",
+  "tool": "Calibre",
+  "seconds": 1.2547,
+  "megabytes": 153,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Alice in Wonderland",
+  "tool": "Pandoc",
+  "seconds": 0.1794,
+  "megabytes": 143,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "lyceum-cli",
+  "seconds": 0.0669,
+  "megabytes": 219,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "Calibre",
+  "seconds": 3.4149,
+  "megabytes": 182,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Pride and Prejudice, 160 pictures",
+  "tool": "Pandoc",
+  "seconds": 1.4933,
+  "megabytes": 220,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "War and Peace",
+  "tool": "lyceum-cli",
+  "seconds": 0.0959,
+  "megabytes": 92,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "War and Peace",
+  "tool": "Calibre",
+  "seconds": 9.6366,
+  "megabytes": 305,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "War and Peace",
+  "tool": "Pandoc",
+  "seconds": 11.0926,
+  "megabytes": 322,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Shakespeare, complete",
+  "tool": "lyceum-cli",
+  "seconds": 0.2337,
+  "megabytes": 271,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Shakespeare, complete",
+  "tool": "Calibre",
+  "seconds": 39.5734,
+  "megabytes": 840,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "epub-docx",
+  "book": "Shakespeare, complete",
+  "tool": "Pandoc",
+  "seconds": 19.2054,
+  "megabytes": 535,
+  "errors": "–",
+  "kept": "0.00 %"
+ },
+ {
+  "task": "pdf-epub",
+  "book": "Calculus Made Easy",
+  "tool": "lyceum-cli",
+  "seconds": 0.9861,
+  "megabytes": 415,
+  "errors": "0",
+  "kept": "22.85 %",
+  "structure": {
+   "contents": 68,
+   "headings": 90,
+   "pictures": 1530,
+   "links": 224,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-epub",
+  "book": "Calculus Made Easy",
+  "tool": "Calibre",
+  "seconds": 6.1918,
+  "megabytes": 240,
+  "errors": "2",
+  "kept": "5.76 %",
+  "structure": {
+   "contents": 68,
+   "headings": 60,
+   "pictures": 404,
+   "links": 264,
+   "dead links": 2
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Alice in Wonderland, PDF by MuPDF",
+  "tool": "lyceum-cli",
+  "seconds": 0.0937,
+  "megabytes": 117,
+  "errors": "0",
+  "kept": "92.4 %",
+  "structure": {
+   "contents": 18,
+   "headings": 24,
+   "pictures": 1,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Alice in Wonderland, PDF by MuPDF",
+  "tool": "Calibre",
+  "seconds": 1.8029,
+  "megabytes": 168,
+  "errors": "0",
+  "kept": "88.6 %",
+  "structure": {
+   "contents": 12,
+   "headings": 14,
+   "pictures": 2,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Alice in Wonderland, PDF by Calibre",
+  "tool": "lyceum-cli",
+  "seconds": 0.0392,
+  "megabytes": 115,
+  "errors": "0",
+  "kept": "94.0 %",
+  "structure": {
+   "contents": 16,
+   "headings": 27,
+   "pictures": 2,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Alice in Wonderland, PDF by Calibre",
+  "tool": "Calibre",
+  "seconds": 1.2855,
+  "megabytes": 168,
+  "errors": "0",
+  "kept": "87.7 %",
+  "structure": {
+   "contents": 16,
+   "headings": 14,
+   "pictures": 3,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Pride and Prejudice, 160 pictures, PDF by MuPDF",
+  "tool": "lyceum-cli",
+  "seconds": 0.4817,
+  "megabytes": 574,
+  "errors": "0",
+  "kept": "90.0 %",
+  "structure": {
+   "contents": 29,
+   "headings": 34,
+   "pictures": 213,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Pride and Prejudice, 160 pictures, PDF by MuPDF",
+  "tool": "Calibre",
+  "seconds": 5.7506,
+  "megabytes": 206,
+  "errors": "0",
+  "kept": "87.9 %",
+  "structure": {
+   "contents": 60,
+   "headings": 62,
+   "pictures": 212,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Pride and Prejudice, 160 pictures, PDF by Calibre",
+  "tool": "lyceum-cli",
+  "seconds": 0.472,
+  "megabytes": 543,
+  "errors": "0",
+  "kept": "91.6 %",
+  "structure": {
+   "contents": 63,
+   "headings": 81,
+   "pictures": 167,
+   "links": 165,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "Pride and Prejudice, 160 pictures, PDF by Calibre",
+  "tool": "Calibre",
+  "seconds": 5.2019,
+  "megabytes": 214,
+  "errors": "60",
+  "kept": "87.7 %",
+  "structure": {
+   "contents": 63,
+   "headings": 61,
+   "pictures": 179,
+   "links": 109,
+   "dead links": 47
+  },
+  "source": {
+   "contents": 63,
+   "headings": 66,
+   "pictures": 165,
+   "links": 166,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "War and Peace, PDF by MuPDF",
+  "tool": "lyceum-cli",
+  "seconds": 0.4921,
+  "megabytes": 457,
+  "errors": "0",
+  "kept": "99.0 %",
+  "structure": {
+   "contents": 418,
+   "headings": 423,
+   "pictures": 1,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "War and Peace, PDF by MuPDF",
+  "tool": "Calibre",
+  "seconds": 15.978,
+  "megabytes": 318,
+  "errors": "0",
+  "kept": "99.4 %",
+  "structure": {
+   "contents": 588,
+   "headings": 590,
+   "pictures": 2,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "War and Peace, PDF by Calibre",
+  "tool": "lyceum-cli",
+  "seconds": 0.4041,
+  "megabytes": 324,
+  "errors": "0",
+  "kept": "97.7 %",
+  "structure": {
+   "contents": 385,
+   "headings": 393,
+   "pictures": 2,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "pdf-back",
+  "book": "War and Peace, PDF by Calibre",
+  "tool": "Calibre",
+  "seconds": 14.6835,
+  "megabytes": 316,
+  "errors": "50",
+  "kept": "99.3 %",
+  "structure": {
+   "contents": 385,
+   "headings": 610,
+   "pictures": 3,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "Alice in Wonderland",
+  "tool": "lyceum-cli",
+  "seconds": 0.0559,
+  "megabytes": 81,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 18,
+   "headings": 20,
+   "pictures": 2,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "Alice in Wonderland",
+  "tool": "Calibre",
+  "seconds": 1.2925,
+  "megabytes": 148,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 17,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "Alice in Wonderland",
+  "tool": "Pandoc",
+  "seconds": 0.3704,
+  "megabytes": 191,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 19,
+   "headings": 21,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "Alice in Wonderland",
+  "tool": "LibreOffice",
+  "seconds": 1.801,
+  "megabytes": 178,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 2,
+   "headings": 0,
+   "pictures": 1,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 16,
+   "headings": 19,
+   "pictures": 1,
+   "links": 12,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "War and Peace",
+  "tool": "lyceum-cli",
+  "seconds": 0.1522,
+  "megabytes": 123,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 388,
+   "headings": 388,
+   "pictures": 2,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "War and Peace",
+  "tool": "Calibre",
+  "seconds": 31.6965,
+  "megabytes": 480,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 387,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "War and Peace",
+  "tool": "Pandoc",
+  "seconds": 6.8285,
+  "megabytes": 550,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 389,
+   "headings": 389,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-epub",
+  "book": "War and Peace",
+  "tool": "LibreOffice",
+  "seconds": 5.3954,
+  "megabytes": 221,
+  "errors": "0",
+  "kept": "0.00 %",
+  "structure": {
+   "contents": 2,
+   "headings": 0,
+   "pictures": 1,
+   "links": 0,
+   "dead links": 0
+  },
+  "source": {
+   "contents": 385,
+   "headings": 387,
+   "pictures": 1,
+   "links": 382,
+   "dead links": 0
+  }
+ },
+ {
+  "task": "docx-pdf",
+  "book": "Alice in Wonderland",
+  "tool": "lyceum-cli",
+  "seconds": 0.0882,
+  "megabytes": 72,
+  "errors": "–",
+  "kept": "0.07 %"
+ },
+ {
+  "task": "docx-pdf",
+  "book": "Alice in Wonderland",
+  "tool": "Calibre",
+  "seconds": 3.4029,
+  "megabytes": 263,
+  "errors": "–",
+  "kept": "0.07 %"
+ },
+ {
+  "task": "docx-pdf",
+  "book": "Alice in Wonderland",
+  "tool": "LibreOffice",
+  "seconds": 1.8998,
+  "megabytes": 200,
+  "errors": "–",
+  "kept": "0.07 %"
+ },
+ {
+  "task": "docx-pdf",
+  "book": "War and Peace",
+  "tool": "lyceum-cli",
+  "seconds": 0.6377,
+  "megabytes": 353,
+  "errors": "–",
+  "kept": "0.03 %"
+ },
+ {
+  "task": "docx-pdf",
+  "book": "War and Peace",
+  "tool": "Calibre",
+  "seconds": 55.0642,
+  "megabytes": 557,
+  "errors": "–",
+  "kept": "0.04 %"
+ },
+ {
+  "task": "docx-pdf",
+  "book": "War and Peace",
+  "tool": "LibreOffice",
+  "seconds": 9.6018,
+  "megabytes": 285,
+  "errors": "–",
+  "kept": "0.04 %"
+ }
+]
