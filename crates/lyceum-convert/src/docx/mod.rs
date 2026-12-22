@@ -78,7 +78,13 @@ pub(crate) fn is_docx(names: &[String]) -> bool {
 }
 
 pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let archive = Archive::open(input)?;
+    if crate::doc::is_locked_docx(input.bytes()) {
+        return Err(Error::Locked);
+    }
+    read_archive(&Archive::open(input)?, warnings)
+}
+
+pub(crate) fn read_archive(archive: &Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let read = |path: &str| -> Option<Vec<u8>> {
         let file = archive.read(path)?;
         Some(file.data)

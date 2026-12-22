@@ -38,6 +38,8 @@ Options:
       --no-clobber       Never replace a file that exists
       --json             One line of JSON for each book on standard output
   -j, --threads N        Threads to use (default: one per processor, 8 at most)
+      --max-memory SIZE  Aim to use no more, as 300M or 2G: fewer books at once
+                         and fewer threads. A book that needs more goes alone
   -q, --quiet            Print only errors
       --list-formats     Print the formats read and written
   -h, --help             Print this help
@@ -101,6 +103,8 @@ struct Arguments {
     json: bool,
     quiet: bool,
     threads: Option<usize>,
+    /// In megabytes.
+    max_memory: Option<u64>,
 }
 
 /// One book to convert.
@@ -200,6 +204,12 @@ fn arguments() -> Result<Option<Arguments>, Problem> {
                 command = true;
             }
             Value(path) => arguments.paths.push(path.into()),
+            Long("max-memory") => {
+                let size = parser.value()?.string()?;
+                arguments.max_memory = Some(megabytes(&size).ok_or_else(|| {
+                    Problem(Failure::Usage, format!("--max-memory takes a size like 300M or 2G, not {size}"))
+                })?);
+            }
             Short('j') | Long("threads") => {
                 arguments.threads = Some(parser.value()?.parse::<usize>()?.max(1))
             }
@@ -563,6 +573,52 @@ fn json_line(job: &Job, outcome: &Outcome) -> String {
     out
 }
 
+/// A size like `300M`, `2G` or `300`, in megabytes.
+fn megabytes(size: &str) -> Option<u64> {
+    let size = size.trim().to_ascii_lowercase();
+    let size = size.trim_end_matches('b').trim_end_matches('i');
+    let (number, unit) = match size.strip_suffix('g') {
+        Some(number) => (number, 1024),
+        None => (size.strip_suffix('m').unwrap_or(size), 1),
+    };
+    number.trim().parse::<u64>().ok()?.checked_mul(unit).filter(|m| *m > 0)
+}
+
+/// Megabytes a book is likely to need, and how many more for each thread;
+/// from measures of books of all kinds, rounded up.
+fn need(job: &Job) -> (u64, u64) {
+    let size = std::fs::metadata(&job.input).map_or(0, |m| m.len() >> 20);
+    let from = job.input.extension().and_then(|e| e.to_str()).and_then(Format::from_extension);
+    match (from, job.format) {
+        (Some(Format::Pdf | Format::Djvu | Format::Azw4), _) => (90 + 3 * size, 25),
+        (_, Format::Pdf) => (60 + (60 * size).min(200), 8),
+        (Some(Format::Docx | Format::Doc | Format::Odt | Format::Rtf), _) => (30 + (40 * size).min(200), 5),
+        (_, Format::Epub | Format::Kepub) => (20 + (10 * size).min(60), 3),
+        _ => (30 + (20 * size).min(80), 3),
+    }
+}
+
+/// Threads to use, and how many books to take at a time, one group after the
+/// other, to stay in the memory there is.
+fn fit(needs: &[(u64, u64)], memory: u64, threads: usize) -> (usize, Vec<usize>) {
+    let fits = |threads: usize| needs.iter().all(|(book, each)| book + each * threads as u64 <= memory);
+    let threads = (1..=threads).rev().find(|t| fits(*t)).unwrap_or(1);
+    let mut groups = Vec::new();
+    let (mut count, mut books, mut most) = (0, 0, 0);
+    for (book, each) in needs {
+        let all = books + book + most.max(*each) * threads as u64;
+        if count > 0 && (all > memory || count == threads) {
+            groups.push(count);
+            (count, books, most) = (0, 0, 0);
+        }
+        count += 1;
+        books += book;
+        most = most.max(*each);
+    }
+    groups.push(count);
+    (threads, groups)
+}
+
 fn run(arguments: &Arguments) -> Result<ExitCode, Problem> {
     let jobs = plan(arguments)?;
     if jobs.is_empty() {
@@ -575,6 +631,10 @@ fn run(arguments: &Arguments) -> Result<ExitCode, Problem> {
     let threads = arguments
         .threads
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(8)));
+    let (threads, groups) = match arguments.max_memory {
+        Some(memory) => fit(&jobs.iter().map(need).collect::<Vec<_>>(), memory, threads),
+        None => (threads, vec![jobs.len()]),
+    };
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .build_global()
@@ -609,16 +669,22 @@ fn run(arguments: &Arguments) -> Result<ExitCode, Problem> {
         }
     };
     // Books side by side; each one also uses the threads that are free.
-    let outcomes: Vec<Option<Failure>> = jobs
-        .par_iter()
-        .with_max_len(1)
-        .map(|job| {
-            let outcome = convert_one(job, arguments, timestamp);
-            report(job, &outcome);
-            outcome.result.err().map(|p| p.0)
-        })
-        .collect();
-    let failed: Vec<Failure> = outcomes.into_iter().flatten().collect();
+    let mut failed: Vec<Failure> = Vec::new();
+    let mut rest = &jobs[..];
+    for group in groups {
+        let (now, later) = rest.split_at(group);
+        rest = later;
+        let outcomes: Vec<Option<Failure>> = now
+            .par_iter()
+            .with_max_len(1)
+            .map(|job| {
+                let outcome = convert_one(job, arguments, timestamp);
+                report(job, &outcome);
+                outcome.result.err().map(|p| p.0)
+            })
+            .collect();
+        failed.extend(outcomes.into_iter().flatten());
+    }
     if many && !arguments.json && !arguments.quiet {
         let done = jobs.len() - failed.len();
         let failures = if failed.is_empty() { String::new() } else { format!(", {} failed", failed.len()) };
@@ -648,6 +714,16 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn books_wait_for_memory() {
+        assert_eq!([megabytes("300M"), megabytes("2 GiB"), megabytes("x")], [Some(300), Some(2048), None]);
+        // A big one alone, with as many threads as fit; small ones together.
+        let needs = [(150, 25), (30, 3), (30, 3), (30, 3), (30, 3)];
+        assert_eq!(fit(&needs, 200, 8), (2, vec![1, 2, 2]));
+        assert_eq!(fit(&needs[1..], 100, 8), (8, vec![2, 2]));
+        assert_eq!(fit(&needs[..1], 50, 8), (1, vec![1]));
+    }
 
     #[test]
     fn outputs_go_next_to_inputs_or_into_the_folder() {

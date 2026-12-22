@@ -143,12 +143,10 @@ impl<'a, 'b> Walker<'a, 'b> {
         let mut marker = None;
         let mut list_props = ParaProps::default();
         if let Some((id, level)) = para.numbering.clone().filter(|(id, _)| id != "0") {
-            if heading.is_none() || direct.numbering.is_some() {
-                if let Some(definition) = self.shared.numbering.level(&id, level) {
-                    list_props = definition.para.clone();
-                }
-                marker = self.shared.numbering.next(&id, level);
+            if let Some(definition) = self.shared.numbering.level(&id, level) {
+                list_props = definition.para.clone();
             }
+            marker = self.shared.numbering.next(&id, level);
         }
 
         let mut segments = Vec::new();
@@ -350,8 +348,13 @@ impl<'a, 'b> Walker<'a, 'b> {
                 "softHyphen" => text.push('\u{ad}'),
                 "sym" => {
                     let code = self.x.attribute(index, "char").and_then(|c| u32::from_str_radix(c, 16).ok());
-                    let code = code.map(|c| if c >= 0xF000 { c - 0xF000 } else { c });
-                    if let Some(c) = code.and_then(char::from_u32).filter(|c| !c.is_control()) {
+                    let font = self.x.attribute(index, "font").unwrap_or("");
+                    let letter = code.and_then(|c| match c {
+                        // Signs have places of their own.
+                        0xF000..=0xF0FF => Some(crate::util::symbols::letter(font, c as u8)),
+                        c => char::from_u32(c),
+                    });
+                    if let Some(c) = letter.filter(|c| !c.is_control()) {
                         text.push(c);
                     }
                 }

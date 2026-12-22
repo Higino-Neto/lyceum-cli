@@ -726,7 +726,7 @@ fn symbol_char(byte: u8) -> char {
     }
 }
 
-fn code_page_encoding(page: i32) -> Option<&'static Encoding> {
+pub(crate) fn code_page_encoding(page: i32) -> Option<&'static Encoding> {
     let label = match page {
         437 | 850 | 1252 => "windows-1252",
         65001 => "utf-8",
@@ -743,7 +743,7 @@ fn code_page_encoding(page: i32) -> Option<&'static Encoding> {
     Encoding::for_label(label.as_bytes())
 }
 
-fn charset_encoding(charset: i32) -> Option<&'static Encoding> {
+pub(crate) fn charset_encoding(charset: i32) -> Option<&'static Encoding> {
     code_page_encoding(match charset {
         0 => 1252,
         77 => 10000,

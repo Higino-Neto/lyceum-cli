@@ -9,8 +9,8 @@ use crate::util::archives;
 use crate::util::input::Input;
 use crate::util::zip::{self, Archive, Packed};
 use crate::{
-    chm, comic, docbook, docx, epub, fb2, html, kf8, kfx, mobi, odt, pdf, rtf, text, Conversion, Finished,
-    Options,
+    chm, comic, doc, docbook, docx, epub, fb2, html, kf8, kfx, mobi, odt, pdf, rtf, text, Conversion,
+    Finished, Options,
 };
 use std::fmt;
 use std::io::Write;
@@ -41,6 +41,8 @@ pub enum Format {
     Cbz,
     /// A Word document.
     Docx,
+    /// A Word document of before 2007.
+    Doc,
     /// An OpenDocument text.
     Odt,
     /// Rich Text Format.
@@ -93,7 +95,7 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 39] = [
+    pub const ALL: [Format; 40] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -107,6 +109,7 @@ impl Format {
         Format::Fbz,
         Format::Cbz,
         Format::Docx,
+        Format::Doc,
         Format::Odt,
         Format::Rtf,
         Format::Cbr,
@@ -148,6 +151,7 @@ impl Format {
             Format::Mobi => &["mobi", "azw", "prc"],
             Format::Cbz => &["cbz"],
             Format::Docx => &["docx", "docm", "dotx"],
+            Format::Doc => &["doc", "dot"],
             Format::Odt => &["odt", "ott"],
             Format::Rtf => &["rtf"],
             Format::Pdf => &["pdf"],
@@ -247,6 +251,12 @@ impl Format {
         }
         if data.starts_with(b"ITSF") {
             return Some(Format::Chm);
+        }
+        if data.starts_with(doc::cfb::MAGIC) {
+            if doc::is_locked_docx(input.bytes()) {
+                return Some(Format::Docx);
+            }
+            return doc::is_doc(input.bytes()).then_some(Format::Doc);
         }
         if pdf::djvu::is_djvu(data) {
             return Some(Format::Djvu);
@@ -412,6 +422,7 @@ impl fmt::Display for Format {
             Format::Mobi => "MOBI",
             Format::Cbz => "CBZ",
             Format::Docx => "DOCX",
+            Format::Doc => "DOC",
             Format::Odt => "ODT",
             Format::Rtf => "RTF",
             Format::Cbr => "CBR",
@@ -477,6 +488,7 @@ pub(crate) fn read(format: Format, input: &Input, warnings: &mut Vec<Warning>) -
         Format::Cbz | Format::Cbr | Format::Cb7 => comic::read(input, warnings),
         Format::Cbc => comic::read_collection(input, warnings),
         Format::Docx => docx::read(input, warnings),
+        Format::Doc => doc::read(input.bytes(), warnings),
         Format::Odt => odt::read(input, warnings),
         Format::Rtf => rtf::read(input.bytes(), warnings),
         _ => Err(Error::Unsupported { format, writing: false }),

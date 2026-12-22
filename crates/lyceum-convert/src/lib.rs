@@ -19,6 +19,7 @@ pub mod book;
 mod chm;
 mod comic;
 mod css;
+mod doc;
 mod docbook;
 mod docx;
 mod epub;

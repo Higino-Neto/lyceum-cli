@@ -894,3 +894,31 @@ fn old_formats_keep_the_book() {
         }
     }
 }
+
+#[test]
+fn reads_old_word_documents() {
+    let file = include_bytes!("support/word.doc");
+    assert_eq!(Format::detect(file), Some(Format::Doc));
+    let (book, warnings) = read(file).unwrap();
+    assert_eq!(warnings, []);
+    assert_eq!((book.metadata.title.as_str(), book.metadata.language()), ("Sample", "en-US"));
+    assert_eq!(book.toc.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["One", "Two"]);
+    assert_eq!(book.resources.iter().filter(|r| r.media_type == "image/png").count(), 1);
+    let html = String::from_utf8(write(&book, Format::Html, &Options::default()).unwrap().data).unwrap();
+    for part in [
+        "Before \u{3b1} caf\u{e9} <b>bold</b> <i>it</i>",
+        "https://example.org/",
+        "rowspan=\"2\"",
+        "colspan=\"2\"",
+        "1.</span> first",
+        "The note.",
+    ] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+    for end in (0..file.len()).step_by(37) {
+        let _ = read(&file[..end]);
+        let mut torn = file.to_vec();
+        torn[end] ^= 0x55;
+        let _ = read(&torn);
+    }
+}
