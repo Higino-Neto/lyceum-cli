@@ -74,10 +74,26 @@ pub enum Format {
     Djvu,
     /// The newer Kindle format.
     Kfx,
+    /// The Psion's packed text.
+    Tcr,
+    /// Palm databases: eReader, zTXT and PalmDoc.
+    Pdb,
+    /// The markup of eReader.
+    Pml,
+    /// PML and its pictures in a ZIP.
+    Pmlz,
+    /// The Rocket eBook's.
+    Rb,
+    /// The Shanda Bambook's.
+    Snb,
+    /// Sony's, before EPUB.
+    Lrf,
+    /// Microsoft Reader's.
+    Lit,
 }
 
 impl Format {
-    pub const ALL: [Format; 31] = [
+    pub const ALL: [Format; 39] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -109,6 +125,14 @@ impl Format {
         Format::Chm,
         Format::Djvu,
         Format::Kfx,
+        Format::Tcr,
+        Format::Pdb,
+        Format::Pml,
+        Format::Pmlz,
+        Format::Rb,
+        Format::Snb,
+        Format::Lrf,
+        Format::Lit,
     ];
 
     /// File extension, without the dot.
@@ -121,7 +145,7 @@ impl Format {
         match self {
             Format::Epub => &["epub"],
             Format::Azw3 => &["azw3"],
-            Format::Mobi => &["mobi", "azw", "prc", "pdb"],
+            Format::Mobi => &["mobi", "azw", "prc"],
             Format::Cbz => &["cbz"],
             Format::Docx => &["docx", "docm", "dotx"],
             Format::Odt => &["odt", "ott"],
@@ -150,6 +174,14 @@ impl Format {
             Format::Chm => &["chm"],
             Format::Djvu => &["djvu", "djv"],
             Format::Kfx => &["kfx", "kfx-zip", "azw8"],
+            Format::Tcr => &["tcr"],
+            Format::Pdb => &["pdb"],
+            Format::Pml => &["pml"],
+            Format::Pmlz => &["pmlz"],
+            Format::Rb => &["rb"],
+            Format::Snb => &["snb"],
+            Format::Lrf => &["lrf", "lrx"],
+            Format::Lit => &["lit"],
         }
     }
 
@@ -191,7 +223,7 @@ impl Format {
 
     /// Whether its files are text that a person could have written or cut by hand.
     pub(crate) fn is_markup(self) -> bool {
-        matches!(self, Format::Fb2 | Format::Rtf | Format::Docbook | Format::Oeb)
+        matches!(self, Format::Fb2 | Format::Rtf | Format::Docbook | Format::Oeb | Format::Pml)
     }
 
     /// Recognises a file by its bytes; names lie.
@@ -218,6 +250,10 @@ impl Format {
         }
         if pdf::djvu::is_djvu(data) {
             return Some(Format::Djvu);
+        }
+        #[cfg(feature = "old-formats")]
+        if let Some(format) = crate::old::detect(data) {
+            return Some(format);
         }
         if kfx::is_kfx(data) {
             return Some(Format::Kfx);
@@ -274,7 +310,22 @@ impl Format {
     }
 
     pub fn can_read(self) -> bool {
-        !matches!(self, Format::Kepub)
+        !matches!(self, Format::Kepub) && (cfg!(feature = "old-formats") || !self.is_old())
+    }
+
+    /// Of devices and programs no longer made.
+    fn is_old(self) -> bool {
+        matches!(
+            self,
+            Format::Tcr
+                | Format::Pdb
+                | Format::Pml
+                | Format::Pmlz
+                | Format::Rb
+                | Format::Snb
+                | Format::Lrf
+                | Format::Lit
+        )
     }
 
     pub fn can_write(self) -> bool {
@@ -327,6 +378,9 @@ fn zipped(archive: &Archive) -> Option<Format> {
     if named("index.txt") || named("index.md") || named("index.textile") {
         return Some(Format::Txtz);
     }
+    if names.iter().any(|n| n.ends_with(".pml")) {
+        return Some(Format::Pmlz);
+    }
     if comic::is_comic(&names) {
         return Some(Format::Cbz);
     }
@@ -376,6 +430,14 @@ impl fmt::Display for Format {
             Format::Chm => "CHM",
             Format::Djvu => "DjVu",
             Format::Kfx => "KFX",
+            Format::Tcr => "TCR",
+            Format::Pdb => "PDB",
+            Format::Pml => "PML",
+            Format::Pmlz => "PMLZ",
+            Format::Rb => "RB",
+            Format::Snb => "SNB",
+            Format::Lrf => "LRF",
+            Format::Lit => "LIT",
         })
     }
 }
@@ -401,6 +463,8 @@ pub(crate) fn read(format: Format, input: &Input, warnings: &mut Vec<Warning>) -
         Format::Chm => chm::read(input.bytes(), warnings),
         Format::Djvu => pdf::djvu::read(input.bytes(), warnings),
         Format::Kfx => kfx::read(input, warnings),
+        #[cfg(feature = "old-formats")]
+        old if old.is_old() => crate::old::read(old, input, warnings),
         Format::Docbook => docbook::read(input, warnings),
         Format::Azw4 => {
             let pdf = mobi::replica(input.bytes()).ok_or(Error::Damaged("the file holds no PDF"))?;

@@ -15,7 +15,7 @@ pub(super) fn u32_at(data: &[u8], at: usize) -> Option<usize> {
 }
 
 /// The records of the database.
-pub(super) struct Database<'a> {
+pub(crate) struct Database<'a> {
     pub records: Vec<&'a [u8]>,
 }
 

@@ -948,6 +948,7 @@ name = "lyceum-convert"
 version = "0.1.0"
 dependencies = [
  "brotli-decompressor 6.4.2",
+ "bzip2",
  "chardetng",
  "crc32fast",
  "djvu-rs",

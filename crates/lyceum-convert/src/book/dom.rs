@@ -120,10 +120,16 @@ impl Document {
     pub(crate) fn lift_blocks(&mut self) {
         let mut stack: Vec<usize> = Vec::new();
         let mut lift: Vec<usize> = Vec::new();
+        let mut lines: Vec<(usize, usize)> = Vec::new();
         for index in 0..self.nodes.len() {
             match self.nodes[index] {
                 Node::Open(element) => {
                     if element.namespace == Namespace::Html && is_block(self.get(element.name)) {
+                        if let Some(style) = self.line_of_title(index, &stack, &lines) {
+                            lines.push((index, style));
+                            stack.push(index);
+                            continue;
+                        }
                         for &open in stack.iter().rev() {
                             let Node::Open(outer) = self.nodes[open] else { break };
                             let name = self.get(outer.name);
@@ -143,6 +149,14 @@ impl Document {
                 _ => {}
             }
         }
+        for (index, style) in lines {
+            let span = self.add("span");
+            if let Node::Open(element) = &mut self.nodes[index] {
+                element.name = span;
+            }
+            let value = format!("{}; display: block", self.get(self.attributes[style].value));
+            self.set_value(style, &value);
+        }
         if lift.is_empty() {
             return;
         }
@@ -152,6 +166,19 @@ impl Document {
                 element.name = div;
             }
         }
+    }
+
+    /// The style of a `<div>` in a title, where only text may be: it can be
+    /// a `<span>` that looks the same.
+    fn line_of_title(&self, index: usize, stack: &[usize], lines: &[(usize, usize)]) -> Option<usize> {
+        let element = self.element(index).filter(|e| self.name(e) == "div")?;
+        let others = stack.iter().rev().filter(|&&open| !lines.iter().rev().any(|l| l.0 == open));
+        let names = others.filter_map(|&open| self.element(open)).map(|e| self.name(e));
+        let holder = { names }.find(|n| !is_text_only(n) && *n != "a")?;
+        if !matches!(holder, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+            return None;
+        }
+        Document::attribute_range(element).find(|&a| self.get(self.attributes[a].name) == "style")
     }
 
     /// Puts what stands loose in a list, as old pages leave it, inside an

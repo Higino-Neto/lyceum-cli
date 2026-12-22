@@ -33,6 +33,8 @@ mod layout;
 mod markup;
 mod mobi;
 mod odt;
+#[cfg(feature = "old-formats")]
+mod old;
 mod options;
 mod pdf;
 pub mod reading;

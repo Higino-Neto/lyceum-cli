@@ -2,7 +2,7 @@
 //! older MOBI markup, PalmDoc or dictionary compressed. Encrypted books are
 //! refused.
 mod decompress;
-mod header;
+pub(crate) mod header;
 mod index;
 
 use crate::book::build::Builder;
@@ -27,9 +27,9 @@ const COVER: u32 = 201;
 const RESOLUTION: u32 = 126;
 const CONTAINER_RESOLUTION: u32 = 538;
 
-/// Whether the bytes are a Palm database of a Kindle book or of plain text.
+/// Whether the bytes are a Palm database of a Kindle book.
 pub(crate) fn is_palm_book(data: &[u8]) -> bool {
-    matches!(data.get(60..68), Some(b"BOOKMOBI" | b"TEXtREAd"))
+    matches!(data.get(60..68), Some(b"BOOKMOBI"))
 }
 
 /// The PDF inside a "print replica" (AZW4), which is that and little more.
