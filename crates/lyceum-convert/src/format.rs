@@ -9,7 +9,8 @@ use crate::util::archives;
 use crate::util::input::Input;
 use crate::util::zip::{self, Archive, Packed};
 use crate::{
-    chm, comic, docbook, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Finished, Options,
+    chm, comic, docbook, docx, epub, fb2, html, kf8, kfx, mobi, odt, pdf, rtf, text, Conversion, Finished,
+    Options,
 };
 use std::fmt;
 use std::io::Write;
@@ -71,10 +72,12 @@ pub enum Format {
     Chm,
     /// Scanned pages, with the text recognised on them.
     Djvu,
+    /// The newer Kindle format.
+    Kfx,
 }
 
 impl Format {
-    pub const ALL: [Format; 30] = [
+    pub const ALL: [Format; 31] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -105,6 +108,7 @@ impl Format {
         Format::Mhtml,
         Format::Chm,
         Format::Djvu,
+        Format::Kfx,
     ];
 
     /// File extension, without the dot.
@@ -145,6 +149,7 @@ impl Format {
             Format::Mhtml => &["mhtml", "mht"],
             Format::Chm => &["chm"],
             Format::Djvu => &["djvu", "djv"],
+            Format::Kfx => &["kfx", "kfx-zip", "azw8"],
         }
     }
 
@@ -213,6 +218,9 @@ impl Format {
         }
         if pdf::djvu::is_djvu(data) {
             return Some(Format::Djvu);
+        }
+        if kfx::is_kfx(data) {
+            return Some(Format::Kfx);
         }
         if rtf::is_rtf(data) {
             return Some(Format::Rtf);
@@ -284,6 +292,7 @@ impl Format {
                 | Format::Fbz
                 | Format::Docx
                 | Format::Mobi
+                | Format::Kfx
                 | Format::Odt
                 | Format::Rtf
                 | Format::Cbz
@@ -310,6 +319,9 @@ fn zipped(archive: &Archive) -> Option<Format> {
     }
     if comic::is_collection(&names) {
         return Some(Format::Cbc);
+    }
+    if kfx::is_bundle(&names) {
+        return Some(Format::Kfx);
     }
     let named = |name: &str| names.iter().any(|n| n == name);
     if named("index.txt") || named("index.md") || named("index.textile") {
@@ -363,6 +375,7 @@ impl fmt::Display for Format {
             Format::Mhtml => "MHTML",
             Format::Chm => "CHM",
             Format::Djvu => "DjVu",
+            Format::Kfx => "KFX",
         })
     }
 }
@@ -387,6 +400,7 @@ pub(crate) fn read(format: Format, input: &Input, warnings: &mut Vec<Warning>) -
         Format::Mhtml => html::mhtml::read(input.bytes(), warnings),
         Format::Chm => chm::read(input.bytes(), warnings),
         Format::Djvu => pdf::djvu::read(input.bytes(), warnings),
+        Format::Kfx => kfx::read(input, warnings),
         Format::Docbook => docbook::read(input, warnings),
         Format::Azw4 => {
             let pdf = mobi::replica(input.bytes()).ok_or(Error::Damaged("the file holds no PDF"))?;
@@ -440,6 +454,7 @@ pub(crate) fn write(
         Format::Kepub => epub::write(book, time, epub::Flavour::Kobo, out)?,
         Format::Html => html::write::write(book, html::write::Packing::Single, time, out)?,
         Format::Htmlz => html::write::write(book, html::write::Packing::Zipped, time, out)?,
+        Format::Kfx => kfx::write::write(book, out)?,
         Format::Docx => docx::write::write(book, time, out)?,
         Format::Odt => odt::write::write(book, time, out)?,
         Format::Rtf => rtf::write::write(book, out)?,

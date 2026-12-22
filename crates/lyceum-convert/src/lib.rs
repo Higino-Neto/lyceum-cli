@@ -28,6 +28,7 @@ mod format;
 mod html;
 mod images;
 mod kf8;
+mod kfx;
 mod layout;
 mod markup;
 mod mobi;

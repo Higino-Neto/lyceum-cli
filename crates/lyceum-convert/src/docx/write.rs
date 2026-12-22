@@ -584,7 +584,8 @@ impl<'b> Writer<'b> {
                             paragraph.after_space = false;
                             base.clear();
                         }
-                        "rt" => {}
+                        // A reading without characters is all there is.
+                        "rt" => base.push_str(&format!("\u{ff08}{}\u{ff09}", text.trim())),
                         _ => base.push_str(&text),
                     }
                     at = element.close as usize;

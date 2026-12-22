@@ -809,3 +809,34 @@ fn reads_the_text_of_scans() {
     let text = String::from_utf8(text).unwrap();
     assert!(text.contains("were divided that year about the bridge, and nobody could"), "{text}");
 }
+
+#[test]
+fn kfx_keeps_the_book() {
+    let source = "<html lang='en'><head><title>Sample</title></head><body><h1 id='top'>One</h1>\
+        <p>Before \u{1d538} <b>bold</b>, <a href='https://example.org/'>out</a> and <a href='#two'>in</a>.</p>\
+        <ul><li>first</li><li>second<ol start='3'><li>deep</li></ol></li></ul>\
+        <table><tr><th>head</th><td rowspan='2'>tall</td></tr><tr><td>low</td></tr></table>\
+        <h1 id='two'>Two</h1><p><ruby>\u{6f22}<rt>kan</rt></ruby></p></body></html>";
+    let (book, _) = read(source.as_bytes()).unwrap();
+    let file = write(&book, Format::Kfx, &Options::default()).unwrap().data;
+    assert_eq!(Format::detect(&file), Some(Format::Kfx));
+    let (back, warnings) = read(&file).unwrap();
+    assert_eq!(warnings, []);
+    assert_eq!((back.metadata.title.as_str(), back.metadata.language()), ("Sample", "en"));
+    let titles = |book: &lyceum_convert::book::Book| -> Vec<_> {
+        book.toc.iter().map(|t| (t.title.clone(), t.level)).collect()
+    };
+    assert_eq!(titles(&back), titles(&book));
+    assert_eq!(letters(&back), letters(&book));
+    let html = write(&back, Format::Html, &Options::default()).unwrap().data;
+    let html = String::from_utf8(html).unwrap();
+    for part in ["start=\"3\"", "rowspan=\"2\"", "https://example.org/", "<rt>kan</rt>"] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+    for end in (0..file.len()).step_by(61) {
+        let _ = read(&file[..end]);
+        let mut torn = file.clone();
+        torn[end] ^= 0x55;
+        let _ = read(&torn);
+    }
+}

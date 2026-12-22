@@ -18,6 +18,14 @@ pub(crate) struct Pages {
     /// Depth, title and target of each entry of the contents; no target if it
     /// only holds others.
     pub contents: Vec<(usize, String, Option<String>)>,
+    /// Numbers of the printed pages, and where each starts.
+    pub numbers: Vec<(String, String)>,
+    /// Where the text starts.
+    pub start: Option<String>,
+    /// Pages turn from right to left.
+    pub backwards: bool,
+    /// ISBN or other names of the edition: scheme and value.
+    pub identifiers: Vec<(String, String)>,
     pub files: Vec<(String, Vec<u8>)>,
 }
 
@@ -41,6 +49,10 @@ impl Pages {
         for (name, value) in facts.into_iter().chain(authors).filter(|f| !f.1.trim().is_empty()) {
             let _ = write!(opf, "<dc:{name}>{}</dc:{name}>", escape(&value));
         }
+        for (scheme, value) in &self.identifiers {
+            let (scheme, value) = (escape_attribute(scheme), escape(value));
+            let _ = write!(opf, "<dc:identifier opf:scheme=\"{scheme}\">{value}</dc:identifier>");
+        }
         let places: FxHashMap<String, usize> =
             self.files.iter().enumerate().map(|(i, f)| (f.0.to_lowercase(), i)).collect();
         let place = |name: &str| places.get(&name.to_lowercase()).copied();
@@ -58,11 +70,17 @@ impl Pages {
             let href = escape_attribute(&path::encode(name));
             let _ = write!(opf, "<item id=\"f{i}\" href=\"{href}\" media-type=\"{kind}\"/>");
         }
-        opf.push_str("</manifest><spine toc=\"contents\">");
+        let turn = if self.backwards { " page-progression-direction=\"rtl\"" } else { "" };
+        let _ = write!(opf, "</manifest><spine toc=\"contents\"{turn}>");
         for at in self.order.iter().filter_map(|p| place(p)) {
             let _ = write!(opf, "<itemref idref=\"f{at}\"/>");
         }
-        opf.push_str("</spine></package>");
+        opf.push_str("</spine>");
+        if let Some(start) = &self.start {
+            let start = escape_attribute(start);
+            let _ = write!(opf, "<guide><reference type=\"text\" title=\"\" href=\"{start}\"/></guide>");
+        }
+        opf.push_str("</package>");
 
         let mut ncx =
             String::from("<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\"><navMap>");
@@ -83,7 +101,19 @@ impl Pages {
             );
         }
         ncx.push_str(&"</navPoint>".repeat(open));
-        ncx.push_str("</navMap></ncx>");
+        ncx.push_str("</navMap>");
+        if !self.numbers.is_empty() {
+            ncx.push_str("<pageList>");
+            for (label, target) in &self.numbers {
+                let (label, target) = (escape(label), escape_attribute(target));
+                let _ = write!(
+                    ncx,
+                    "<pageTarget type=\"normal\"><navLabel><text>{label}</text></navLabel><content src=\"{target}\"/></pageTarget>"
+                );
+            }
+            ncx.push_str("</pageList>");
+        }
+        ncx.push_str("</ncx>");
 
         let mut files = self.files;
         files.push((PACKAGE.to_owned(), opf.into_bytes()));

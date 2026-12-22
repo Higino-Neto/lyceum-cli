@@ -79,6 +79,8 @@ struct Writer<'b> {
     tables: Vec<Table>,
     /// Elements whose text is left out, open.
     muted: usize,
+    /// Marks of emphasis that no text follows yet.
+    pending: Vec<&'static str>,
     chapter_path: String,
 }
 
@@ -121,6 +123,7 @@ impl<'b> Writer<'b> {
             links: Vec::new(),
             tables: Vec::new(),
             muted: 0,
+            pending: Vec::new(),
             chapter_path: String::new(),
         }
     }
@@ -197,14 +200,35 @@ impl<'b> Writer<'b> {
         }
     }
 
+    /// The cell or the block being read.
+    fn target(&mut self) -> Option<&mut String> {
+        match self.tables.last_mut() {
+            Some(table) => table.rows.last_mut()?.last_mut(),
+            None => Some(&mut self.line),
+        }
+    }
+
     fn push(&mut self, text: &str) {
-        if let Some(table) = self.tables.last_mut() {
-            if let Some(cell) = table.rows.last_mut().and_then(|r| r.last_mut()) {
-                cell.push_str(text);
-            }
+        let marks =
+            if text.trim().is_empty() { String::new() } else { std::mem::take(&mut self.pending).concat() };
+        if let Some(target) = self.target() {
+            target.push_str(&marks);
+            target.push_str(text);
+        }
+    }
+
+    /// Ends emphasis, which must touch its text; with no text there is none.
+    fn end_mark(&mut self, mark: &'static str) {
+        if self.pending.last() == Some(&mark) {
+            self.pending.pop();
             return;
         }
-        self.line.push_str(text);
+        if let Some(target) = self.target() {
+            let kept = target.trim_end_matches(' ').len();
+            let spaces = target.split_off(kept);
+            target.push_str(mark);
+            target.push_str(&spaces);
+        }
     }
 
     fn text(&mut self, text: &str) {
@@ -215,7 +239,15 @@ impl<'b> Writer<'b> {
             return;
         }
         let mut collapsed = String::with_capacity(text.len());
-        let mut space = self.line.ends_with(' ') || self.line.is_empty();
+        let mut space = self.target().is_none_or(|t| t.is_empty() || t.ends_with(' '));
+        // The space before emphasis stands outside it.
+        if !space
+            && !self.pending.is_empty()
+            && text.starts_with(|c: char| c.is_whitespace() && c != '\u{a0}')
+        {
+            self.push(" ");
+            space = true;
+        }
         for c in text.chars() {
             if c.is_whitespace() && c != '\u{a0}' {
                 if !space {
@@ -311,10 +343,10 @@ impl<'b> Writer<'b> {
                 }
                 self.links.push(href);
             }
-            "em" | "i" | "cite" | "var" | "dfn" if md && self.pre == 0 => self.push("*"),
-            "strong" | "b" if md && self.pre == 0 => self.push("**"),
-            "code" | "kbd" | "samp" | "tt" if md && self.pre == 0 => self.push("`"),
-            "s" | "del" | "strike" if md && self.pre == 0 => self.push("~~"),
+            "em" | "i" | "cite" | "var" | "dfn" if md && self.pre == 0 => self.pending.push("*"),
+            "strong" | "b" if md && self.pre == 0 => self.pending.push("**"),
+            "code" | "kbd" | "samp" | "tt" if md && self.pre == 0 => self.pending.push("`"),
+            "s" | "del" | "strike" if md && self.pre == 0 => self.pending.push("~~"),
             "table" => {
                 self.block();
                 self.tables.push(Table { rows: Vec::new(), simple: true });
@@ -374,10 +406,10 @@ impl<'b> Writer<'b> {
                     self.push(&format!("]({})", href.replace(' ', "%20").replace(')', "%29")));
                 }
             }
-            "em" | "i" | "cite" | "var" | "dfn" if md && self.pre == 0 => self.push("*"),
-            "strong" | "b" if md && self.pre == 0 => self.push("**"),
-            "code" | "kbd" | "samp" | "tt" if md && self.pre == 0 => self.push("`"),
-            "s" | "del" | "strike" if md && self.pre == 0 => self.push("~~"),
+            "em" | "i" | "cite" | "var" | "dfn" if md && self.pre == 0 => self.end_mark("*"),
+            "strong" | "b" if md && self.pre == 0 => self.end_mark("**"),
+            "code" | "kbd" | "samp" | "tt" if md && self.pre == 0 => self.end_mark("`"),
+            "s" | "del" | "strike" if md && self.pre == 0 => self.end_mark("~~"),
             "table" => {
                 if let Some(table) = self.tables.pop() {
                     if self.tables.is_empty() {
@@ -470,6 +502,16 @@ fn escape_line_start(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emphasis_touches_its_text() {
+        let source = "<p>A <i>big</i><i></i><b> x <i>y </i></b>k</p><table><tr><td>a<span></span> in</td></tr></table>";
+        let book = crate::html::read(&crate::util::input::Input::memory(source.as_bytes()), &mut Vec::new())
+            .unwrap();
+        let text = String::from_utf8(write(&book, Flavour::Markdown)).unwrap();
+        assert!(text.contains("A *big* **x *y*** k"), "{text}");
+        assert!(text.contains("| a in |"), "{text}");
+    }
 
     #[test]
     fn keeps_text_that_looks_like_markup() {
