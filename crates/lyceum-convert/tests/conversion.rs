@@ -840,3 +840,57 @@ fn kfx_keeps_the_book() {
         let _ = read(&torn);
     }
 }
+
+#[cfg(feature = "old-formats")]
+#[test]
+fn old_formats_keep_the_book() {
+    let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let source = format!(
+        "<html lang='en'><head><title>Sample</title><meta name='author' content='Ann Lee'></head><body>\
+         <h1 id='top'>One</h1><p>Before \u{3b1} caf\u{e9} \\ {{b}} <b>bold</b> <i>it</i> and <a href='#two'>in</a>.</p>\
+         <ul><li>first</li><li>second</li></ul><p><img src='{dot}' alt=''></p>\
+         <table><tr><th>head</th><td>cell</td></tr></table><h1 id='two'>Two</h1><p>End &lt;here&gt; &amp; now</p></body></html>"
+    );
+    let (book, _) = read(source.as_bytes()).unwrap();
+    let words = |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).collect() };
+    for format in [
+        Format::Lit,
+        Format::Lrf,
+        Format::Pdb,
+        Format::Pml,
+        Format::Pmlz,
+        Format::Rb,
+        Format::Snb,
+        Format::Tcr,
+    ] {
+        let file = write(&book, format, &Options::default()).unwrap().data;
+        assert_eq!(Format::detect(&file), Some(format));
+        let (back, warnings) = read(&file).unwrap();
+        // Most have no place for the language.
+        assert!(
+            warnings.iter().all(|w| matches!(w, Warning::GuessedLanguage { .. })),
+            "{format}: {warnings:?}"
+        );
+        let all = words(&letters(&back));
+        for part in ["One", "Before\u{3b1}caf\u{e9}bbolditandin", "second", "head", "cell", "Endherenow"] {
+            assert!(all.contains(part), "{part} of {format} in {all}");
+        }
+        if format != Format::Tcr {
+            assert_eq!(back.metadata.title, "Sample", "{format}");
+            assert_eq!(back.metadata.authors().next().map(|a| a.name.as_str()), Some("Ann Lee"), "{format}");
+        }
+        if !matches!(format, Format::Tcr | Format::Rb) {
+            let titles: Vec<_> = back.toc.iter().map(|t| t.title.as_str()).collect();
+            assert_eq!(titles, ["One", "Two"], "{format}");
+        }
+        if !matches!(format, Format::Tcr | Format::Pml) {
+            assert!(back.resources.iter().any(|r| r.media_type.starts_with("image/")), "{format}");
+        }
+        for end in (0..file.len()).step_by(1 + file.len() / 60) {
+            let _ = read(&file[..end]);
+            let mut torn = file.clone();
+            torn[end] ^= 0x55;
+            let _ = read(&torn);
+        }
+    }
+}

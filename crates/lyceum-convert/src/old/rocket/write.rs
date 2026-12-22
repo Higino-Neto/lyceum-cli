@@ -122,7 +122,7 @@ pub(crate) fn write(book: &Book, out: &mut dyn std::io::Write) -> Result<(), Err
     for (key, value) in known.iter().filter(|k| !k.1.is_empty()) {
         facts.push_str(&format!("{key}={}\n", value.replace(['\r', '\n'], " ")));
     }
-    let facts = encoding_rs::WINDOWS_1252.encode(&facts).0.into_owned();
+    let facts = crate::old::bytes(&facts);
     let mut files = vec![("info.info".to_owned(), facts, FACTS)];
     files.extend(pages.iter().enumerate().map(|(n, page)| (name(n), pack(page), PACKED)));
     let pictures = pictures.into_iter().enumerate().filter_map(|(n, p)| Some((n, p?)));

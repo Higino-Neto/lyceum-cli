@@ -22,7 +22,7 @@ impl Chapter {
         if !text.trim().is_empty() {
             let text = text.trim().replace("]]>", "]] >");
             let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-            let _ = write!(self.body, "<text><![CDATA[\u{3000}\u{3000}{clean}]]></text>\n");
+            let _ = writeln!(self.body, "<text><![CDATA[\u{3000}\u{3000}{clean}]]></text>");
         }
         text.clear();
     }
@@ -35,7 +35,7 @@ impl Chapter {
                 Bit::Break => self.text(&mut text),
                 Bit::Picture(file, _) => {
                     self.text(&mut text);
-                    let _ = write!(self.body, "<img>{}</img>\n", names[*file]);
+                    let _ = writeln!(self.body, "<img>{}</img>", names[*file]);
                 }
                 _ => {}
             }
@@ -94,7 +94,7 @@ pub(crate) fn write(book: &Book, out: &mut dyn std::io::Write) -> Result<(), Err
     let mut contents = String::new();
     for (n, chapter) in chapters.iter().enumerate() {
         let (name, title) = (format!("c{:04}.snbc", n + 1), escape(&chapter.title));
-        let _ = write!(contents, "<chapter src=\"{name}\">{title}</chapter>\n");
+        let _ = writeln!(contents, "<chapter src=\"{name}\">{title}</chapter>");
         let body = &chapter.body;
         texts.push((
             format!("snbc/{name}"),
@@ -118,7 +118,7 @@ pub(crate) fn write(book: &Book, out: &mut dyn std::io::Write) -> Result<(), Err
         ("abstract", metadata.description.as_deref().unwrap_or_default()),
         ("cover", cover.map_or("", String::as_str)),
     ] {
-        let _ = write!(facts, "<{key}>{}</{key}>\n", escape(value));
+        let _ = writeln!(facts, "<{key}>{}</{key}>", escape(value));
     }
     facts.push_str("</head></book-snbf>");
     texts.push(("snbf/book.snbf".into(), facts));

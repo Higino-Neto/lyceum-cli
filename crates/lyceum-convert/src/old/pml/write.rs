@@ -218,7 +218,7 @@ pub(crate) fn write(book: &Book, zipped: bool, out: &mut dyn std::io::Write) -> 
     all.push_str("\"\\v\n");
     all.push_str(&text);
     for (n, note) in notes.iter().enumerate() {
-        let _ = write!(all, "<footnote id=\"note{}\">\n{}\n</footnote>\n", n + 1, note.trim_end());
+        let _ = writeln!(all, "<footnote id=\"note{}\">\n{}\n</footnote>", n + 1, note.trim_end());
     }
     if !zipped {
         return out.write_all(all.as_bytes()).map_err(Error::output);
@@ -309,7 +309,7 @@ pub(crate) fn ereader(book: &Book, timestamp: u64, out: &mut dyn std::io::Write)
     let isbn = metadata.identifier("isbn").unwrap_or_default().to_owned();
     let mut facts = Vec::new();
     for fact in [metadata.title.clone(), author.join(" & "), String::new(), publisher, isbn] {
-        facts.extend_from_slice(&WINDOWS_1252.encode(&fact).0);
+        facts.extend(crate::old::bytes(&fact));
         facts.push(0);
     }
     records.push(facts);

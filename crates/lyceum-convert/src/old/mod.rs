@@ -78,6 +78,7 @@ pub(crate) fn write(
         Format::Rb => rocket::write::write(book, out),
         Format::Snb => snb::write::write(book, out),
         Format::Lrf => lrf::write::write(book, timestamp, out),
+        Format::Lit => lit::write::write(book, timestamp, out),
         _ => Err(Error::Unsupported { format, writing: true }),
     }
 }
@@ -92,6 +93,14 @@ fn u16_at(data: &[u8], at: usize) -> Option<usize> {
 
 fn u32_at(data: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_be_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+}
+
+/// Text as old programs have it, or as UTF-8 when it has other letters.
+fn bytes(text: &str) -> Vec<u8> {
+    match encoding_rs::WINDOWS_1252.encode(text) {
+        (_, _, true) => text.as_bytes().to_vec(),
+        (bytes, ..) => bytes.into_owned(),
+    }
 }
 
 /// Little end first.

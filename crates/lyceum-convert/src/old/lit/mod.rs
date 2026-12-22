@@ -1,6 +1,8 @@
 //! LIT, of Microsoft Reader: an archive like that of compiled help, with
 //! its markup in numbers instead of names. Books with DRM are refused.
 mod names;
+mod pack;
+pub(super) mod write;
 
 use super::u32_of;
 use crate::book::build::{escape, escape_attribute};
