@@ -23,6 +23,8 @@ pub(crate) enum Flavour {
     /// Kobo readers: sentences in numbered spans, which their reading
     /// statistics, highlights and page turning rely on.
     Kobo,
+    /// The same files with no archive around them.
+    Loose,
 }
 
 pub(crate) fn write(
@@ -61,8 +63,10 @@ pub(crate) fn write(
     };
     let mut archive = zip::Writer::new(out);
     // The format wants this one first and uncompressed.
-    archive.add(&Packed::stored("mimetype", b"application/epub+zip".to_vec()))?;
-    archive.add(&Packed::deflated("META-INF/container.xml", container(&package)))?;
+    if flavour != Flavour::Loose {
+        archive.add(&Packed::stored("mimetype", b"application/epub+zip".to_vec()))?;
+        archive.add(&Packed::deflated("META-INF/container.xml", container(&package)))?;
+    }
     let described = package_document(book, &nav, &ncx, &identifier, timestamp, &marks);
     archive.add(&Packed::deflated(&package, described))?;
     archive.add(&Packed::deflated(&nav, navigation(book, &marks)))?;
@@ -518,7 +522,7 @@ fn chapter(chapter: &Chapter, book: &Book, flavour: Flavour) -> Vec<u8> {
     let end = doc.element(body).map_or(body, |b| b.close as usize + 1);
     let mut relative = Relative { from: &chapter.path };
     match flavour {
-        Flavour::Standard => write_nodes(doc, body..end, &mut out, &mut relative),
+        Flavour::Standard | Flavour::Loose => write_nodes(doc, body..end, &mut out, &mut relative),
         Flavour::Kobo => super::kobo::body(doc, body, &mut out, relative),
     }
     out.raw("\n</html>\n");

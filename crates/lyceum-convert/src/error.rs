@@ -13,6 +13,10 @@ pub enum Error {
     Damaged(&'static str),
     /// The content is encrypted.
     Protected,
+    /// The book has nothing the output format can hold.
+    Unfit(&'static str),
+    /// The file asks for a password.
+    Locked,
     /// A limit of this library or of the output format.
     TooLarge(&'static str),
     /// The new book could not be written.
@@ -29,6 +33,8 @@ impl fmt::Display for Error {
             Error::Unsupported { format, writing: true } => write!(f, "writing {format} is not supported"),
             Error::Damaged(what) => write!(f, "damaged file: {what}"),
             Error::Protected => f.write_str("the book is protected (DRM) and cannot be converted"),
+            Error::Unfit(what) => f.write_str(what),
+            Error::Locked => f.write_str("the file is locked with a password"),
             Error::TooLarge(what) => write!(f, "too large: {what}"),
             Error::Output(what) => f.write_str(what),
             Error::Internal(what) => write!(f, "internal error: {what}"),

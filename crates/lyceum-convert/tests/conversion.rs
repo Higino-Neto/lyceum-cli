@@ -529,3 +529,86 @@ fn a_scrap_of_text_named_as_a_book_is_refused() {
         convert_from(scrap, named, Format::Epub, &Options::default()).unwrap();
     }
 }
+
+/// One book in many clothes: what each reader makes of the same few facts.
+#[test]
+fn reads_light_markup_and_archives() {
+    let cases: [(&str, Format, &str); 6] = [
+        ("a.textile", Format::Textile, "h1. Title One\n\nSome *bold* words.\n\nh1. Title Two\n\nMore."),
+        ("a.rst", Format::Rst, "Title One\n=========\n\nSome **bold** words.\n\nTitle Two\n=========\n\n.. note:: More.\n"),
+        ("a.adoc", Format::Asciidoc, "== Title One\n\nSome *bold* words.\n\n== Title Two\n\nMore."),
+        ("a.org", Format::Org, "#+TITLE: x\n* Title One\nSome *bold* words.\n* Title Two\nMore."),
+        (
+            "a.ipynb",
+            Format::Ipynb,
+            "{\"cells\":[{\"cell_type\":\"markdown\",\"source\":[\"# Title One\\n\",\"Some **bold** words.\\n\",\"# Title Two\\n\",\"More.\"]}]}",
+        ),
+        (
+            "a.dbk",
+            Format::Docbook,
+            "<book><title>x</title><chapter><title>Title One</title><para>Some <emphasis role='bold'>bold</emphasis> words.</para></chapter><chapter><title>Title Two</title><para>More.</para></chapter></book>",
+        ),
+    ];
+    for (name, format, source) in cases {
+        assert_eq!(Format::from_name(name), Some(format), "{name}");
+        assert_eq!(Format::detect(source.as_bytes()), Some(format), "{name}");
+        let (book, _) = lyceum_convert::read_as(source.as_bytes(), Some(format)).unwrap();
+        let titles: Vec<&str> =
+            book.toc.iter().map(|t| t.title.as_str()).filter(|t| t.starts_with("Title")).collect();
+        assert_eq!(titles, ["Title One", "Title Two"], "{name}");
+        let html =
+            String::from_utf8(lyceum_convert::write(&book, Format::Html, &Options::default()).unwrap().data);
+        assert!(html.unwrap().contains("<strong>bold</strong> words."), "{name}");
+        // Cut anywhere, it is still a book or an error, never a panic.
+        for end in (0..source.len()).step_by(7).filter(|&e| source.is_char_boundary(e)) {
+            let _ = lyceum_convert::read_as(&source.as_bytes()[..end], Some(format));
+        }
+    }
+}
+
+#[test]
+fn comics_go_round() {
+    let picture = support::picture();
+    let comic = support::zip(&[("2.png", &picture), ("10.png", &picture), ("1.png", &picture)]);
+    let list = b"a.cbz:First\nb.cbz:Second\n";
+    let several = support::zip(&[("comics.txt", list), ("a.cbz", &comic), ("b.cbz", &comic)]);
+    assert_eq!(Format::detect(&several), Some(Format::Cbc));
+    let (book, _) = lyceum_convert::read(&several).unwrap();
+    assert_eq!(book.chapters.len(), 6);
+    assert_eq!(book.toc.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["First", "Second"]);
+    let back = lyceum_convert::write(&book, Format::Cbz, &Options::default()).unwrap().data;
+    assert_eq!(Format::detect(&back), Some(Format::Cbz));
+    assert_eq!(lyceum_convert::read(&back).unwrap().0.chapters.len(), 6);
+    let text = convert(b"Only words here.", Format::Cbz, &Options::default());
+    assert!(text.is_err());
+}
+
+#[test]
+fn pages_bring_the_files_next_to_them() {
+    let picture = support::picture();
+    let open = move |path: &str| match path {
+        "img/a.png" => Some(picture.clone()),
+        "two.html" => {
+            Some(b"<html><body><h1>Two</h1><p>Back to <a href='one.html'>one</a></p></body></html>".to_vec())
+        }
+        "s.css" => Some(b"p { color: red }".to_vec()),
+        _ => None,
+    };
+    let nearby = lyceum_convert::Nearby { name: "one.html".into(), open: std::sync::Arc::new(open) };
+    let options = Options { nearby: Some(nearby), ..Options::default() };
+    let page = b"<html><head><title>T</title><link rel='stylesheet' href='s.css'/></head><body><h1>One</h1>\
+        <img src='img/a.png'/><a href='two.html'>next</a><a href='../../etc/passwd'>x</a></body></html>";
+    let made = convert(page, Format::Epub, &options).unwrap();
+    let (book, _) = lyceum_convert::read(&made.data).unwrap();
+    assert_eq!(book.toc.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["One", "Two"]);
+    assert!(book.resources.iter().any(|r| r.path == "img/a.png"));
+    let markdown = b"# One\n\n![x](img/a.png)\n";
+    let made =
+        lyceum_convert::convert_from(markdown, Some(Format::Markdown), Format::Epub, &options).unwrap();
+    assert!(lyceum_convert::read(&made.data).unwrap().0.resources.iter().any(|r| r.path.ends_with("a.png")));
+    // A folder, as a ZIP and back.
+    let folder = convert(&support::sample(), Format::Oeb, &Options::default()).unwrap();
+    let files = lyceum_convert::unzip(&folder.data).unwrap();
+    assert!(files.iter().any(|f| f.0.ends_with(".opf")) && !files.iter().any(|f| f.0 == "mimetype"));
+    assert!(lyceum_convert::read(&folder.data).unwrap().0.toc.len() > 1);
+}

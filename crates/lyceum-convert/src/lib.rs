@@ -18,6 +18,7 @@
 pub mod book;
 mod comic;
 mod css;
+mod docbook;
 mod docx;
 mod epub;
 mod error;
@@ -45,6 +46,7 @@ pub use layout::Paper;
 pub use options::{BadChoice, Choice, Options, Profile, CHOICES};
 pub use report::Warning;
 use util::input::Input;
+pub use util::input::Nearby;
 
 /// A finished file.
 #[derive(Debug, Default)]
@@ -61,6 +63,14 @@ pub struct Finished {
     /// As in [`Conversion`].
     pub sidecars: Vec<(&'static str, Vec<u8>)>,
     pub warnings: Vec<Warning>,
+}
+
+/// The files of a ZIP archive, by path: what [`Format::Oeb`] gives, to be
+/// written in a folder.
+pub fn unzip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
+    let archive = util::zip::Archive::open(&Input::memory(data))?;
+    let files = archive.names_in_order().into_iter();
+    Ok(files.filter_map(|name| Some((name.to_owned(), archive.read(name)?.data))).collect())
 }
 
 /// Opens a book, recognising its format by its content.
@@ -87,8 +97,8 @@ pub fn read_as(data: &[u8], named: Option<Format>) -> Result<(Book, Vec<Warning>
 
 fn read_input(input: &Input, named: Option<Format>) -> Result<(Book, Vec<Warning>), Error> {
     let detected = Format::detect_input(input);
-    let textual = |f: Format| matches!(f, Format::Html | Format::Txt | Format::Markdown);
-    let plain = |f: Format| matches!(f, Format::Txt | Format::Markdown);
+    let textual = |f: Format| f == Format::Html || f.is_text();
+    let plain = Format::is_text;
     let format = match (named, detected) {
         // Any scrap of text passes for plain text, and what is left of a broken
         // download must not become a book.
@@ -139,12 +149,13 @@ pub fn convert_file(
 }
 
 fn run(
-    input: Input,
+    mut input: Input,
     named: Option<Format>,
     to: Format,
     options: &Options,
     out: &mut dyn std::io::Write,
 ) -> Result<Finished, Error> {
+    input.nearby = options.nearby.clone();
     let (mut book, mut warnings) = read_input(&input, named)?;
     // What was read whole is not needed any more; pieces are read as they go.
     let input = input.close();

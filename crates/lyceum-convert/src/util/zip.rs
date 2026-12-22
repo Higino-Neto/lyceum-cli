@@ -7,6 +7,7 @@ use memchr::memmem;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::io::Write;
+use std::sync::Arc;
 
 /// Unpacked size a whole archive may declare.
 const MAX_UNPACKED: u64 = 4 << 30;
@@ -19,7 +20,9 @@ struct Entry {
     crc: u32,
     packed: usize,
     size: usize,
+    /// Of its header; of its bytes, when there is no header.
     offset: usize,
+    bare: bool,
 }
 
 pub(crate) struct Archive {
@@ -60,6 +63,30 @@ impl Archive {
         Archive { origin: origin.clone(), entries: FxHashMap::default(), folded: FxHashMap::default() }
     }
 
+    /// Files from elsewhere, as if they had come in a ZIP.
+    pub fn held(files: Vec<(String, Vec<u8>)>) -> Self {
+        let mut whole = Vec::with_capacity(files.iter().map(|f| f.1.len()).sum());
+        let mut entries = Vec::with_capacity(files.len());
+        for (name, data) in files {
+            let entry = Entry {
+                method: 0,
+                crc: crc32fast::hash(&data),
+                packed: data.len(),
+                size: data.len(),
+                offset: whole.len(),
+                bare: true,
+            };
+            whole.extend_from_slice(&data);
+            entries.push((path::normalize(&name), entry));
+        }
+        let mut archive = Archive::new(&Origin::Memory(Arc::new(whole)));
+        for (name, entry) in entries {
+            archive.folded.entry(name.to_lowercase()).or_insert_with(|| name.clone());
+            archive.entries.entry(name).or_insert(entry);
+        }
+        archive
+    }
+
     fn directory(origin: &Origin) -> Option<Self> {
         let tail_at = origin.len().saturating_sub(22 + 0xffff);
         let tail = origin.piece(tail_at..origin.len())?;
@@ -85,6 +112,7 @@ impl Archive {
                 packed: u32_at(data, at + 20)?,
                 size: u32_at(data, at + 24)?,
                 offset: u32_at(data, at + 42)? + shift,
+                bare: false,
             };
             let name_bytes = data.get(at + 46..at + 46 + name)?;
             if !name_bytes.ends_with(b"/") {
@@ -120,6 +148,7 @@ impl Archive {
                 packed,
                 size: u32_at(data, at + 22)?.max(packed),
                 offset: at,
+                bare: false,
             };
             if let Some(name_bytes) = data.get(at + 30..at + 30 + name).filter(|n| !n.ends_with(b"/")) {
                 let path = path::normalize(&String::from_utf8_lossy(name_bytes));
@@ -156,8 +185,12 @@ impl Archive {
 
     fn zipped(&self, path: &str) -> Option<Zipped> {
         let entry = self.entries.get(self.find(path)?)?;
-        let header = self.origin.piece(entry.offset..entry.offset.checked_add(30)?)?;
-        let start = entry.offset + 30 + u16_at(&header, 26)? + u16_at(&header, 28)?;
+        let start = if entry.bare {
+            entry.offset
+        } else {
+            let header = self.origin.piece(entry.offset..entry.offset.checked_add(30)?)?;
+            entry.offset + 30 + u16_at(&header, 26)? + u16_at(&header, 28)?
+        };
         match entry.method {
             0 => {}
             8 if entry.size <= entry.packed.saturating_mul(MAX_RATIO) => {}

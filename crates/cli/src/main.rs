@@ -1,7 +1,9 @@
 //! `lyceum-cli convert`: one book, or many at once. `lyceum-cli polish`: the
 //! same, with what nothing uses taken out and pictures packed tighter.
 use lexopt::prelude::*;
-use lyceum_convert::{convert_file, convert_from, Finished, Format, Options, Warning, CHOICES};
+use lyceum_convert::{
+    convert_file, convert_from, unzip, Finished, Format, Nearby, Options, Warning, CHOICES,
+};
 use rayon::prelude::*;
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Read, Write};
@@ -21,7 +23,8 @@ Usage: lyceum-cli convert [options] INPUT OUTPUT
 The format of an input is recognised by its content; that of OUTPUT, by its
 extension. With --to, every INPUT is converted, folders included with all the
 books inside them, and each new book goes next to its source or into DIR.
-A dash stands for standard input or output. polish converts as convert does,
+INPUT may be the folder of an unpacked book, and OUTPUT a folder (book/) for
+one. A dash stands for standard input or output. polish converts as convert does,
 and also takes out the files nothing uses and packs pictures tighter without
 losing a pixel; with any option above it also changes the book, as with
 --punctuation typographic.";
@@ -205,7 +208,8 @@ fn arguments() -> Result<Option<Arguments>, Problem> {
             Long("no-clobber") => arguments.no_clobber = true,
             Long("to") => {
                 let name = parser.value()?.string()?;
-                let format = Format::from_extension(&name).filter(|f| f.can_write());
+                let known = if name.eq_ignore_ascii_case("zip") { Some(Format::Htmlz) } else { None };
+                let format = known.or_else(|| Format::from_extension(&name)).filter(|f| f.can_write());
                 arguments.to =
                     Some(format.ok_or_else(|| Problem(Failure::Format, format!("cannot write {name:?}")))?);
             }
@@ -257,6 +261,13 @@ fn read_file(path: &Path) -> Result<Vec<u8>, Problem> {
 
 /// The format a file name asks for.
 fn format_of(path: &Path) -> Option<Format> {
+    // A folder to be, or one that is there: the files of a book, loose.
+    if path.is_dir() || path.to_string_lossy().ends_with(['/', std::path::MAIN_SEPARATOR]) {
+        return Some(Format::Oeb);
+    }
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        return Some(Format::Htmlz);
+    }
     Format::from_name(&path.file_name()?.to_string_lossy()).filter(|f| f.can_write())
 }
 
@@ -354,12 +365,15 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
         if !stdout && arguments.no_clobber && job.output.exists() {
             return Err(Problem(Failure::Output, format!("{} exists", job.output.display())));
         }
+        // A folder is read from its package document, or its first page.
+        let source = if job.input.is_dir() { main_file(&job.input)? } else { job.input.clone() };
         let mut options = arguments.options.clone();
         options.timestamp = timestamp;
         if !stdin {
             options.title = job.input.file_stem().map(|s| s.to_string_lossy().into_owned());
+            options.nearby = Some(nearby(&source));
         }
-        let named = job.input.file_name().and_then(|n| Format::from_name(&n.to_string_lossy()));
+        let named = source.file_name().and_then(|n| Format::from_name(&n.to_string_lossy()));
         let explain = |e: lyceum_convert::Error| {
             use lyceum_convert::Error;
             let kind = match e {
@@ -369,16 +383,19 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
             };
             Problem(kind, e.to_string())
         };
+        if job.format == Format::Oeb && !stdout {
+            let input = if stdin { read_input()? } else { read_file(&source)? };
+            let result = convert_from(&input, named, job.format, &options).map_err(explain)?;
+            for (name, data) in unzip(&result.data).map_err(explain)? {
+                let path = job.output.join(&name);
+                let folder = path.parent().unwrap_or(&job.output);
+                std::fs::create_dir_all(folder).map_err(|e| describe(folder, e))?;
+                put(&path, false, |out| out.write_all(&data).map_err(|e| describe(&path, e)))?;
+            }
+            return Ok(result.warnings);
+        }
         if stdin || stdout {
-            let input = if stdin {
-                let mut data = Vec::new();
-                std::io::stdin()
-                    .read_to_end(&mut data)
-                    .map_err(|e| Problem(Failure::Input, e.to_string()))?;
-                data
-            } else {
-                read_file(&job.input)?
-            };
+            let input = if stdin { read_input()? } else { read_file(&source)? };
             let result = convert_from(&input, named, job.format, &options).map_err(explain)?;
             if stdout {
                 let mut out = std::io::stdout().lock();
@@ -392,7 +409,7 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
                 Ok(Finished { sidecars: result.sidecars, warnings: result.warnings })
             })
         } else {
-            let file = std::fs::File::open(&job.input).and_then(|file| match file.metadata()?.is_file() {
+            let file = std::fs::File::open(&source).and_then(|file| match file.metadata()?.is_file() {
                 true => Ok(file),
                 false => Err(std::io::Error::other("this is not a file")),
             });
@@ -403,6 +420,45 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
         }
     })();
     Outcome { seconds: started.elapsed().as_secs_f64(), result }
+}
+
+fn read_input() -> Result<Vec<u8>, Problem> {
+    let mut data = Vec::new();
+    std::io::stdin().read_to_end(&mut data).map_err(|e| Problem(Failure::Input, e.to_string()))?;
+    Ok(data)
+}
+
+/// The file a folder is opened by: its package document, else `index.html`.
+fn main_file(folder: &Path) -> Result<PathBuf, Problem> {
+    let fail = |e: std::io::Error| Problem(Failure::Input, format!("{}: {e}", folder.display()));
+    let mut files: Vec<PathBuf> =
+        std::fs::read_dir(folder).map_err(fail)?.filter_map(|e| Some(e.ok()?.path())).collect();
+    files.sort();
+    let named = |names: &[&str], stem: bool| {
+        files.iter().find(|f| {
+            f.extension().is_some_and(|e| names.iter().any(|n| e.eq_ignore_ascii_case(n)))
+                && (!stem || f.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("index")))
+        })
+    };
+    let found = named(&["opf"], false).or_else(|| named(&["html", "htm", "xhtml"], true));
+    found.cloned().ok_or_else(|| {
+        Problem(
+            Failure::Input,
+            format!("{}: the folder has no .opf file and no index.html", folder.display()),
+        )
+    })
+}
+
+/// The way to the files a page names: only those in its folder, or below it.
+fn nearby(source: &Path) -> Nearby {
+    let folder = source.parent().map(Path::to_path_buf).unwrap_or_default();
+    let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let open = move |path: &str| {
+        let path = Path::new(path);
+        let inside = path.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        inside.then(|| std::fs::read(folder.join(path)).ok()).flatten()
+    };
+    Nearby { name, open: Arc::new(open) }
 }
 
 fn describe(path: &Path, e: std::io::Error) -> Problem {

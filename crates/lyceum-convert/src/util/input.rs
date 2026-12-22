@@ -14,6 +14,27 @@ use std::sync::{Arc, OnceLock};
 pub(crate) struct Input<'a> {
     kind: Kind<'a>,
     whole: OnceLock<Arc<Vec<u8>>>,
+    /// The files next to it, when there is a way to them.
+    pub nearby: Option<Nearby>,
+}
+
+/// The way to the files a page or a package names: pictures, styles, other pages.
+#[derive(Clone)]
+pub struct Nearby {
+    /// The name of the file being read, without its folder.
+    pub name: String,
+    /// Gives a file by its path from the folder of the one being read. It
+    /// decides what may be read: a page can name any path at all.
+    pub open: Arc<Opener>,
+}
+
+/// Gives a file by its path.
+pub type Opener = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
+
+impl fmt::Debug for Nearby {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Nearby({:?})", self.name)
+    }
 }
 
 enum Kind<'a> {
@@ -67,13 +88,13 @@ fn read_at(_: &File, _: &mut [u8], _: u64) -> std::io::Result<()> {
 
 impl<'a> Input<'a> {
     pub fn memory(data: &'a [u8]) -> Self {
-        Input { kind: Kind::Memory(data), whole: OnceLock::new() }
+        Input { kind: Kind::Memory(data), whole: OnceLock::new(), nearby: None }
     }
 
     pub fn file(file: File) -> std::io::Result<Input<'static>> {
         let len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
         let open = OpenFile { file, len, failed: AtomicBool::new(false) };
-        Ok(Input { kind: Kind::File(Arc::new(open)), whole: OnceLock::new() })
+        Ok(Input { kind: Kind::File(Arc::new(open)), whole: OnceLock::new(), nearby: None })
     }
 
     /// The first bytes, enough to recognise a format.

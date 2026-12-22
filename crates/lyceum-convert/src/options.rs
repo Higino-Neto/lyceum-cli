@@ -53,6 +53,9 @@ pub struct Options {
     /// Takes out files nothing uses and packs pictures tighter, losing nothing.
     pub polish: bool,
     pub footer: Option<String>,
+    /// The way to the files next to the source, for a page or a package
+    /// (HTML, Markdown, OPF) that names them. Without it they are missing.
+    pub nearby: Option<crate::Nearby>,
 }
 
 /// A device, as far as a book needs to know it.

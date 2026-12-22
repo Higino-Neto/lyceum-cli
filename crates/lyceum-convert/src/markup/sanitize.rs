@@ -121,6 +121,8 @@ pub(super) fn element(name: &str, parent: &str, tag: &mut Tag) -> Verdict {
             font(tag, &mut style);
             "span"
         }
+        // A lone column is a group of one, and may stand where it cannot.
+        "col" if parent == "table" => "colgroup",
         known if is_content(known) => known,
         _ => return Verdict::Unwrap,
     };
@@ -137,6 +139,15 @@ pub(super) fn element(name: &str, parent: &str, tag: &mut Tag) -> Verdict {
         identity(target, tag);
         presentation(target, tag, &mut style);
         tag.retain(|name| is_global(name) || is_own(target, name));
+        // Words of vocabularies that only the package they came with declared.
+        if tag.get("epub:type").is_some_and(|t| t.contains(':')) {
+            let kept = tag.take("epub:type").unwrap_or_default();
+            let kept: Vec<&str> = kept.split_whitespace().filter(|w| !w.contains(':')).collect();
+            if !kept.is_empty() {
+                let kept = kept.join(" ");
+                tag.set("epub:type", &kept);
+            }
+        }
         if matches!((tag.get("lang"), tag.get("xml:lang")), (Some(a), Some(b)) if a != b) {
             tag.take("lang");
         }

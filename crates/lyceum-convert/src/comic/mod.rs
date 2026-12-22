@@ -1,6 +1,9 @@
 //! Comic archives (CBZ): a ZIP of pictures, one per page, in the order of
 //! their names, with ComicInfo.xml for the facts. Becomes a fixed-layout
-//! book, a page per picture.
+//! book, a page per picture. The same in a RAR (CBR) or 7z (CB7), and several
+//! comics in one ZIP (CBC).
+pub(crate) mod write;
+
 use crate::book::build::{escape_attribute, page, Builder};
 use crate::book::{Book, Contents, Contributor, Direction, Identifier, Metadata, Series, TocEntry};
 use crate::error::Error;
@@ -8,7 +11,7 @@ use crate::images;
 use crate::markup::parse_xml;
 use crate::report::Warning;
 use crate::util::text::collapse;
-use crate::util::{encoding, input::Input, media, zip::Archive};
+use crate::util::{archives, encoding, input::Input, media, zip::Archive};
 use std::cmp::Ordering;
 
 const STYLE_PATH: &str = "styles/comic.css";
@@ -69,54 +72,111 @@ fn natural(a: &str, b: &str) -> Ordering {
 }
 
 pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let archive = Archive::open(input)?;
-    let mut names: Vec<String> = archive.names().filter(|n| is_picture(n)).map(str::to_owned).collect();
-    if names.is_empty() {
-        return Err(Error::Damaged("the archive holds no pictures"));
-    }
-    names.sort_by(|a, b| natural(a, b));
-    let info = archive
-        .names()
-        .find(|n| n.rsplit('/').next().is_some_and(|f| f.eq_ignore_ascii_case("comicinfo.xml")))
-        .and_then(|n| archive.read(n))
-        .map(|file| encoding::decode(&file.data));
-    let (metadata, front_cover) = info.as_deref().map(comic_info).unwrap_or_default();
+    let (archive, bad) = archives::open(input)?;
+    warnings.extend(bad.into_iter().map(|path| Warning::DamagedFile { path }));
+    make(vec![(None, archive)], warnings)
+}
 
+const COLLECTION: &str = "comics.txt";
+
+/// Whether a ZIP is several comics with a list of them (CBC).
+pub(crate) fn is_collection(names: &[String]) -> bool {
+    names.iter().any(|n| n == COLLECTION)
+}
+
+/// Several comics in a ZIP: `comics.txt` gives their files in order, each with
+/// a title after a colon.
+pub(crate) fn read_collection(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let archive = Archive::open(input)?;
+    let list = archive.read(COLLECTION).ok_or(Error::Damaged("the collection has no list of its comics"))?;
+    let mut comics = Vec::new();
+    for line in encoding::decode(&list.data).lines() {
+        let line = line.trim_start_matches('\u{feff}').trim();
+        let (file, title) = line.split_once(':').unwrap_or((line, ""));
+        let file = file.trim();
+        if file.is_empty() || file.starts_with('#') {
+            continue;
+        }
+        let Some(found) = archive.read(file) else {
+            warnings.push(Warning::MissingFile { path: file.into() });
+            continue;
+        };
+        let title = Some(title.trim()).filter(|t| !t.is_empty());
+        let title = title.unwrap_or_else(|| file.rsplit_once('.').map_or(file, |f| f.0));
+        match archives::open(&Input::memory(&found.data)) {
+            Ok((comic, bad)) => {
+                warnings.extend(bad.into_iter().map(|path| Warning::DamagedFile { path }));
+                comics.push((Some(title.to_owned()), comic));
+            }
+            Err(_) => warnings.push(Warning::DamagedFile { path: file.into() }),
+        }
+    }
+    make(comics, warnings)
+}
+
+struct Page {
+    /// Folder it lies in, or comic it belongs to, which make a chapter.
+    group: Option<String>,
+    picture: String,
+    width: u32,
+    height: u32,
+}
+
+fn make(comics: Vec<(Option<String>, Archive)>, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let mut builder = Builder::new(Metadata::default());
     builder.resource(STYLE_PATH, STYLE.as_bytes().to_vec());
-    let mut pages = Vec::new();
-    for name in &names {
-        let Some(file) = archive.leave(name) else {
-            warnings.push(Warning::DamagedFile { path: name.clone() });
-            continue;
-        };
-        if file.damaged {
-            warnings.push(Warning::DamagedFile { path: name.clone() });
+    let mut pages: Vec<Page> = Vec::new();
+    let mut facts = None;
+    let single = comics.len() == 1;
+    for (title, archive) in &comics {
+        let mut names: Vec<&str> = archive.names().filter(|n| is_picture(n)).collect();
+        names.sort_by(|a, b| natural(a, b));
+        if facts.is_none() {
+            facts = archive
+                .names()
+                .find(|n| n.rsplit('/').next().is_some_and(|f| f.eq_ignore_ascii_case("comicinfo.xml")))
+                .and_then(|n| archive.read(n))
+                .map(|file| comic_info(&encoding::decode(&file.data)));
         }
-        let Some(kind) = media::sniff(&file.head).filter(|k| k.starts_with("image/")) else { continue };
-        let Some((width, height)) = images::dimensions(&file.data.bytes(), kind) else {
-            warnings.push(Warning::DamagedFile { path: name.clone() });
-            continue;
-        };
-        let number = pages.len() + 1;
-        let picture = format!("images/page{number:04}.{}", media::extension(kind));
-        builder.resource(&picture, file.data);
-        pages.push((name.clone(), picture, width.round() as u32, height.round() as u32));
+        for name in names {
+            let Some(file) = archive.leave(name) else {
+                warnings.push(Warning::DamagedFile { path: name.into() });
+                continue;
+            };
+            if file.damaged {
+                warnings.push(Warning::DamagedFile { path: name.into() });
+            }
+            let Some(kind) = media::sniff(&file.head).filter(|k| k.starts_with("image/")) else { continue };
+            let Some((width, height)) = images::dimensions(&file.data.bytes(), kind) else {
+                warnings.push(Warning::DamagedFile { path: name.into() });
+                continue;
+            };
+            let picture = format!("images/page{:04}.{}", pages.len() + 1, media::extension(kind));
+            builder.resource(&picture, file.data);
+            let folder = || name.rsplit_once('/').and_then(|(p, _)| p.rsplit('/').next()).map(str::to_owned);
+            let group = title.clone().or_else(folder);
+            let (width, height) = (width.round() as u32, height.round() as u32);
+            pages.push(Page { group, picture, width, height });
+        }
     }
     if pages.is_empty() {
-        return Err(Error::Damaged("no picture of the archive could be read"));
+        return Err(Error::Damaged("the archive holds no picture that can be read"));
     }
 
+    let (mut metadata, front_cover) = facts.unwrap_or_default();
+    if !single {
+        // Those are the facts of the first comic only.
+        (metadata.title, metadata.series) = (String::new(), None);
+    }
     let language = metadata.languages.first().cloned();
     let mut toc = Vec::new();
-    let mut folder = None;
-    for (index, (name, picture, width, height)) in pages.iter().enumerate() {
+    let mut group = &None;
+    for (index, page_of) in pages.iter().enumerate() {
         let path = format!("text/page{:04}.xhtml", index + 1);
-        let style = format!("width: {width}px; height: {height}px");
+        let (width, height) = (page_of.width, page_of.height);
         let body = format!(
-            "<div class=\"page\" style=\"{}\"><img src=\"../{}\" alt=\"\"/></div>",
-            escape_attribute(&style),
-            escape_attribute(picture)
+            "<div class=\"page\" style=\"width: {width}px; height: {height}px\"><img src=\"../{}\" alt=\"\"/></div>",
+            escape_attribute(&page_of.picture)
         );
         let title = format!("{}", index + 1);
         builder.generated(
@@ -128,17 +188,16 @@ pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, E
             chapter.viewport = Some(format!("width={width}, height={height}"));
         }
         // A folder per chapter, when there are several.
-        let parent = name.rsplit_once('/').map(|(p, _)| p.to_owned());
-        if parent != folder {
-            let title = parent.as_deref().and_then(|p| p.rsplit('/').next()).unwrap_or("").to_owned();
+        if index == 0 || &page_of.group != group {
+            let title = page_of.group.clone().unwrap_or_default();
             toc.push(TocEntry { title, href: format!("/{path}"), level: 1 });
-            folder = parent;
+            group = &page_of.group;
         }
     }
-    if toc.len() < 2 || toc.iter().any(|e| e.title.is_empty()) {
+    if single && toc.len() < 2 || toc.iter().any(|e| e.title.is_empty()) {
         toc.clear();
     }
-    let cover = front_cover.and_then(|i| pages.get(i)).unwrap_or(&pages[0]).1.clone();
+    let cover = front_cover.and_then(|i| pages.get(i)).unwrap_or(&pages[0]).picture.clone();
     builder.book.cover = Some(cover);
     builder.book.metadata = metadata;
     builder.book.metadata.fixed_layout = true;
@@ -148,7 +207,13 @@ pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, E
         toc.push(TocEntry { title, href: "/text/page0001.xhtml".into(), level: 1 });
     }
     builder.book.toc = toc;
-    builder.finish(Contents::Own, warnings)
+    let untitled = builder.book.metadata.title.is_empty();
+    let mut book = builder.finish(Contents::Own, warnings)?;
+    if untitled {
+        // The name of the file says more than the number of the first page.
+        book.metadata.title = String::new();
+    }
+    Ok(book)
 }
 
 /// The facts of ComicInfo.xml, and the index of the page that is the cover.

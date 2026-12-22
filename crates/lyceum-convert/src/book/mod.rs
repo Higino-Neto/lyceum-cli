@@ -27,7 +27,7 @@ mod typography;
 
 pub use crate::util::input::Blob;
 pub use appearance::{Appearance, Paragraphs};
-pub(crate) use dom::{Attribute, Span};
+pub(crate) use dom::{is_block, Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
 pub use metadata::{Contributor, Direction, Identifier, Metadata, Series};
 pub use split::Titles;

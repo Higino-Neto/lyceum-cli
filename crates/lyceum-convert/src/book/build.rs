@@ -5,8 +5,8 @@ use super::{Book, Chapter, Metadata, Resource, Style};
 use crate::error::Error;
 use crate::markup::{parse_content, RawStyle};
 use crate::report::Warning;
-use crate::util::media;
 use crate::util::text::{push_attribute, push_text};
+use crate::util::{media, path};
 use rustc_hash::FxHashSet;
 
 pub(crate) struct Builder {
@@ -79,6 +79,76 @@ impl Builder {
         let data = data.into();
         let media_type = media::resolve(declared, path, &data.bytes());
         self.book.resources.push(Resource { path: path.into(), media_type, data });
+    }
+
+    /// Fetches the files the chapters name, and the pages they link to, and
+    /// those these name in turn. Chapters lie in `folder`, in place of the
+    /// folder of the source.
+    pub fn gather(
+        &mut self,
+        folder: &str,
+        open: &dyn Fn(&str) -> Option<Vec<u8>>,
+        warnings: &mut Vec<Warning>,
+    ) {
+        const MOST: usize = 5000;
+        let mut seen: FxHashSet<String> = self.book.chapters.iter().map(|c| c.path.clone()).collect();
+        seen.extend(self.book.resources.iter().map(|r| r.path.clone()));
+        let mut next = 0;
+        while next < self.book.chapters.len() && seen.len() < MOST {
+            let chapter = &self.book.chapters[next];
+            let mut wanted: Vec<String> = Vec::new();
+            let mut want = |from: &str, href: &str| {
+                if !href.is_empty() && !href.starts_with('#') && path::scheme(href).is_none() {
+                    wanted.push(path::resolve(from, href).0);
+                }
+            };
+            for style in &chapter.styles {
+                match style {
+                    Style::File(href) => want(&chapter.path, href),
+                    Style::Embedded(css) => {
+                        crate::css::urls(css).iter().for_each(|u| want(&chapter.path, u));
+                    }
+                }
+            }
+            let doc = &chapter.document;
+            for (_, element) in doc.descendants(0) {
+                for (name, value) in doc.attributes(element) {
+                    let page = doc.name(element) == "a";
+                    let is_page = || {
+                        media::by_extension(value.split('#').next().unwrap_or(""))
+                            == Some("application/xhtml+xml")
+                    };
+                    if matches!(name, "src" | "xlink:href" | "poster" | "data")
+                        || name == "href" && (!page || is_page())
+                    {
+                        want(&chapter.path, value);
+                    }
+                }
+            }
+            while let Some(file) = wanted.pop() {
+                let Some(inside) = file.strip_prefix(folder).filter(|_| !seen.contains(&file)) else {
+                    continue;
+                };
+                let Some(data) = open(inside) else {
+                    seen.insert(file);
+                    continue;
+                };
+                match media::by_extension(&file) {
+                    Some("application/xhtml+xml") => {
+                        self.chapter(&file, crate::util::encoding::decode_guessing(&data), false, warnings);
+                    }
+                    Some("text/css") => {
+                        let css = crate::util::encoding::decode(&data);
+                        let named = crate::css::urls(&css).into_iter().filter(|u| path::scheme(u).is_none());
+                        wanted.extend(named.map(|u| path::resolve(&file, &u).0));
+                        self.resource(&file, data);
+                    }
+                    _ => self.resource(&file, data),
+                }
+                seen.insert(file);
+            }
+            next += 1;
+        }
     }
 
     /// Connects everything, cuts long chapters and, when the source had no

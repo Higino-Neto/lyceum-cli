@@ -32,6 +32,15 @@ pub(crate) fn is_palm_book(data: &[u8]) -> bool {
     matches!(data.get(60..68), Some(b"BOOKMOBI" | b"TEXtREAd"))
 }
 
+/// The PDF inside a "print replica" (AZW4), which is that and little more.
+pub(crate) fn replica(data: &[u8]) -> Option<&[u8]> {
+    let db = Database::open(data).ok()?;
+    db.records.iter().take(4).any(|r| r.starts_with(b"%MOP")).then_some(())?;
+    let start = memchr::memmem::find(data, b"%PDF-")?;
+    let end = memchr::memmem::rfind(data, b"%%EOF")? + 5;
+    data.get(start..end)
+}
+
 /// Whether the book has a KF8 part, which is what AZW3 means.
 pub(crate) fn has_kf8(data: &[u8]) -> bool {
     let Ok(db) = Database::open(data) else { return false };
@@ -81,7 +90,8 @@ fn read_palmdoc(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error>
             _ => return Err(Error::Damaged("the text is compressed in an unknown way")),
         }
     }
-    let mut book = crate::text::read(&crate::util::input::Input::memory(&text), false, warnings)?;
+    let mut book =
+        crate::text::read(&crate::util::input::Input::memory(&text), crate::text::Kind::Plain, warnings)?;
     let name = data.get(..32).unwrap_or(&[]);
     let name = String::from_utf8_lossy(&name[..memchr::memchr(0, name).unwrap_or(name.len())]).into_owned();
     if book.metadata.title.is_empty() || book.metadata.title == "Untitled" {

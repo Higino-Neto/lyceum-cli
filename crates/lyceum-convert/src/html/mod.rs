@@ -1,5 +1,6 @@
 //! Web pages in: one HTML file, or a ZIP of pages with their pictures and
 //! styles (HTMLZ). Pages are cut into chapters at their titles.
+pub(crate) mod mhtml;
 pub(crate) mod write;
 
 use crate::book::build::{take_data_urls, Builder};
@@ -22,7 +23,11 @@ pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, E
     for (name, data) in pictures {
         builder.resource(&name, data);
     }
-    builder.chapter("index.xhtml", source, false, warnings);
+    let name = input.nearby.as_ref().map_or("index.xhtml", |n| &n.name);
+    builder.chapter(name, source, false, warnings);
+    if let Some(nearby) = &input.nearby {
+        builder.gather("", &*nearby.open, warnings);
+    }
     let contents = take_contents(&mut builder);
     builder.finish(contents, warnings)
 }
@@ -77,7 +82,7 @@ fn is_page(name: &str) -> bool {
     lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xhtml")
 }
 
-fn zipped(archive: &Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+pub(crate) fn zipped(archive: &Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let mut names: Vec<&str> = archive.names().filter(|n| !n.ends_with('/')).collect();
     names.sort_unstable();
     let mut pages: Vec<&str> = names.iter().copied().filter(|n| is_page(n)).collect();

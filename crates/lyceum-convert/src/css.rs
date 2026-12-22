@@ -58,6 +58,25 @@ pub(crate) fn import_href(prelude: &str) -> Option<&str> {
 /// Replaces each `url(...)` of a declaration. A picture without replacement
 /// becomes `none`; a font source without one leaves the list. Returns false
 /// when nothing is left.
+/// Every file a sheet or a declaration names, as it names it.
+pub(crate) fn urls(css: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = css;
+    while let Some(at) = rest.find("url(") {
+        rest = &rest[at + 4..];
+        let raw = &rest[..rest.find(')').unwrap_or(rest.len())];
+        out.push(raw.trim().trim_matches(['"', '\'']).to_owned());
+    }
+    for (at, _) in css.match_indices("@import") {
+        let after = css[at + 7..].trim_start();
+        if let Some(quote) = after.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+            out.extend(after[1..].split(quote).next().map(str::to_owned));
+        }
+    }
+    out.retain(|u| !u.is_empty() && !u.starts_with("data:") && !u.starts_with('#'));
+    out
+}
+
 pub(crate) fn replace_urls(
     declaration: &mut Declaration,
     mut replace: impl FnMut(&str) -> Option<String>,

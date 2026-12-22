@@ -5,9 +5,12 @@
 use crate::book::Book;
 use crate::error::Error;
 use crate::report::Warning;
+use crate::util::archives;
 use crate::util::input::Input;
 use crate::util::zip::{self, Archive, Packed};
-use crate::{comic, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Finished, Options};
+use crate::{
+    comic, docbook, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Finished, Options,
+};
 use std::fmt;
 use std::io::Write;
 
@@ -41,10 +44,33 @@ pub enum Format {
     Odt,
     /// Rich Text Format.
     Rtf,
+    /// A comic in a RAR archive.
+    Cbr,
+    /// A comic in a 7z archive.
+    Cb7,
+    /// Several comics in a ZIP.
+    Cbc,
+    /// A PDF in a Kindle file.
+    Azw4,
+    /// A package document (OPF) with its files around it, outside any
+    /// archive. Written as a ZIP of the folder, to be unpacked.
+    Oeb,
+    /// Text in a ZIP, with its pictures and metadata.
+    Txtz,
+    Textile,
+    /// reStructuredText.
+    Rst,
+    Asciidoc,
+    Org,
+    /// A Jupyter notebook.
+    Ipynb,
+    Docbook,
+    /// A web page saved with its files in one.
+    Mhtml,
 }
 
 impl Format {
-    pub const ALL: [Format; 15] = [
+    pub const ALL: [Format; 28] = [
         Format::Epub,
         Format::Kepub,
         Format::Azw3,
@@ -60,6 +86,19 @@ impl Format {
         Format::Docx,
         Format::Odt,
         Format::Rtf,
+        Format::Cbr,
+        Format::Cb7,
+        Format::Cbc,
+        Format::Azw4,
+        Format::Oeb,
+        Format::Txtz,
+        Format::Textile,
+        Format::Rst,
+        Format::Asciidoc,
+        Format::Org,
+        Format::Ipynb,
+        Format::Docbook,
+        Format::Mhtml,
     ];
 
     /// File extension, without the dot.
@@ -85,6 +124,19 @@ impl Format {
             Format::Fb2 => &["fb2"],
             Format::Fbz => &["fbz", "fb2.zip"],
             Format::Kepub => &["kepub.epub", "kepub"],
+            Format::Cbr => &["cbr"],
+            Format::Cb7 => &["cb7"],
+            Format::Cbc => &["cbc"],
+            Format::Azw4 => &["azw4"],
+            Format::Oeb => &["oeb", "opf"],
+            Format::Txtz => &["txtz"],
+            Format::Textile => &["textile"],
+            Format::Rst => &["rst", "rest"],
+            Format::Asciidoc => &["adoc", "asciidoc", "asc"],
+            Format::Org => &["org"],
+            Format::Ipynb => &["ipynb"],
+            Format::Docbook => &["docbook", "dbk"],
+            Format::Mhtml => &["mhtml", "mht"],
         }
     }
 
@@ -106,9 +158,27 @@ impl Format {
         Format::from_extension(lower.rsplit_once('.')?.1)
     }
 
+    /// Text that nothing marks as something else: any words pass for it.
+    pub(crate) fn is_text(self) -> bool {
+        self.text_kind().is_some()
+    }
+
+    fn text_kind(self) -> Option<text::Kind> {
+        Some(match self {
+            Format::Txt | Format::Txtz => text::Kind::Plain,
+            Format::Markdown => text::Kind::Markdown,
+            Format::Textile => text::Kind::Textile,
+            Format::Rst => text::Kind::Rst,
+            Format::Asciidoc => text::Kind::Asciidoc,
+            Format::Org => text::Kind::Org,
+            Format::Ipynb => text::Kind::Notebook,
+            _ => return None,
+        })
+    }
+
     /// Whether its files are text that a person could have written or cut by hand.
     pub(crate) fn is_markup(self) -> bool {
-        matches!(self, Format::Fb2 | Format::Rtf)
+        matches!(self, Format::Fb2 | Format::Rtf | Format::Docbook | Format::Oeb)
     }
 
     /// Recognises a file by its bytes; names lie.
@@ -118,7 +188,16 @@ impl Format {
 
     pub(crate) fn detect_input(input: &Input) -> Option<Format> {
         let data = &input.head()[..];
+        if archives::is_rar(data) {
+            return Some(Format::Cbr);
+        }
+        if archives::is_seven_zip(data) {
+            return Some(Format::Cb7);
+        }
         if mobi::is_palm_book(data) {
+            if mobi::replica(input.bytes()).is_some() {
+                return Some(Format::Azw4);
+            }
             return Some(if mobi::has_kf8(input.bytes()) { Format::Azw3 } else { Format::Mobi });
         }
         if rtf::is_rtf(data) {
@@ -148,10 +227,28 @@ impl Format {
         if markup && (lower.contains("<html") || lower.contains("<body")) {
             return Some(Format::Html);
         }
-        if text::looks_like_markdown(&head) {
-            return Some(Format::Markdown);
+        if html::mhtml::is_mhtml(&head) {
+            return Some(Format::Mhtml);
         }
-        Some(Format::Txt)
+        if lower.starts_with('<') {
+            if docbook::is_docbook(&head) {
+                return Some(Format::Docbook);
+            }
+            if lower.contains("<package") && lower.contains("idpf.org/2007/opf") {
+                return Some(Format::Oeb);
+            }
+        }
+        if lower.starts_with('{') && (head.contains("\"cell_type\"") || head.contains("\"nbformat\"")) {
+            return Some(Format::Ipynb);
+        }
+        Some(match text::Kind::guess(&head) {
+            text::Kind::Plain | text::Kind::Notebook => Format::Txt,
+            text::Kind::Markdown => Format::Markdown,
+            text::Kind::Textile => Format::Textile,
+            text::Kind::Rst => Format::Rst,
+            text::Kind::Asciidoc => Format::Asciidoc,
+            text::Kind::Org => Format::Org,
+        })
     }
 
     pub fn can_read(self) -> bool {
@@ -172,6 +269,9 @@ impl Format {
                 | Format::Fb2
                 | Format::Fbz
                 | Format::Docx
+                | Format::Cbz
+                | Format::Oeb
+                | Format::Txtz
         )
     }
 }
@@ -190,6 +290,13 @@ fn zipped(archive: &Archive) -> Option<Format> {
     }
     if docx::is_docx(&names) {
         return Some(Format::Docx);
+    }
+    if comic::is_collection(&names) {
+        return Some(Format::Cbc);
+    }
+    let named = |name: &str| names.iter().any(|n| n == name);
+    if named("index.txt") || named("index.md") || named("index.textile") {
+        return Some(Format::Txtz);
     }
     if comic::is_comic(&names) {
         return Some(Format::Cbz);
@@ -224,25 +331,47 @@ impl fmt::Display for Format {
             Format::Docx => "DOCX",
             Format::Odt => "ODT",
             Format::Rtf => "RTF",
+            Format::Cbr => "CBR",
+            Format::Cb7 => "CB7",
+            Format::Cbc => "CBC",
+            Format::Azw4 => "AZW4",
+            Format::Oeb => "OEB folder",
+            Format::Txtz => "TXTZ",
+            Format::Textile => "Textile",
+            Format::Rst => "reStructuredText",
+            Format::Asciidoc => "AsciiDoc",
+            Format::Org => "Org",
+            Format::Ipynb => "Jupyter",
+            Format::Docbook => "DocBook",
+            Format::Mhtml => "MHTML",
         })
     }
 }
 
 pub(crate) fn read(format: Format, input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    if let Some(kind) = format.text_kind() {
+        return text::read(input, kind, warnings);
+    }
     match format {
-        Format::Epub => epub::read(input, warnings),
+        Format::Epub | Format::Oeb => epub::read(input, warnings),
         Format::Pdf => pdf::read(input, warnings),
         Format::Html | Format::Htmlz => html::read(input, warnings),
-        Format::Txt => text::read(input, false, warnings),
-        Format::Markdown => text::read(input, true, warnings),
+        Format::Mhtml => html::mhtml::read(input.bytes(), warnings),
+        Format::Docbook => docbook::read(input, warnings),
+        Format::Azw4 => {
+            let pdf = mobi::replica(input.bytes()).ok_or(Error::Damaged("the file holds no PDF"))?;
+            pdf::read(&Input::memory(pdf), warnings)
+        }
         Format::Fb2 | Format::Fbz => fb2::read(input, warnings),
         // A KEPUB is an EPUB; the detection says so.
         Format::Kepub => epub::read(input, warnings),
         Format::Azw3 | Format::Mobi => mobi::read(input.bytes(), warnings),
-        Format::Cbz => comic::read(input, warnings),
+        Format::Cbz | Format::Cbr | Format::Cb7 => comic::read(input, warnings),
+        Format::Cbc => comic::read_collection(input, warnings),
         Format::Docx => docx::read(input, warnings),
         Format::Odt => odt::read(input, warnings),
         Format::Rtf => rtf::read(input.bytes(), warnings),
+        _ => Err(Error::Unsupported { format, writing: false }),
     }
 }
 
@@ -261,6 +390,21 @@ pub(crate) fn write(
             return Ok(Finished { sidecars, warnings });
         }
         Format::Epub => epub::write(book, time, epub::Flavour::Standard, out)?,
+        Format::Oeb => epub::write(book, time, epub::Flavour::Loose, out)?,
+        Format::Cbz => {
+            let mut warnings = Vec::new();
+            comic::write::write(book, out, &mut warnings)?;
+            return Ok(Finished { warnings, ..Finished::default() });
+        }
+        Format::Txtz => {
+            let mut files = vec![
+                Packed::deflated("index.txt", text::write::write(book, text::write::Flavour::Plain)),
+                Packed::deflated("metadata.opf", epub::metadata_opf(book, time)),
+            ];
+            let cover = book.cover.as_deref().and_then(|c| book.resources.iter().find(|r| r.path == c));
+            files.extend(cover.map(|c| Packed::stored(&c.path, c.data.clone())));
+            zip::write(&files, out)?;
+        }
         Format::Kepub => epub::write(book, time, epub::Flavour::Kobo, out)?,
         Format::Html => html::write::write(book, html::write::Packing::Single, time, out)?,
         Format::Htmlz => html::write::write(book, html::write::Packing::Zipped, time, out)?,

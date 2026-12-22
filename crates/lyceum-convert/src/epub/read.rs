@@ -12,7 +12,30 @@ use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let archive = Archive::open(input)?;
+    if input.head().starts_with(b"PK") {
+        return read_archive(Archive::open(input)?, warnings);
+    }
+    read_archive(loose(input)?, warnings)
+}
+
+/// A package document outside any archive, with the files it lists.
+fn loose(input: &Input) -> Result<Archive, Error> {
+    let Some(nearby) = &input.nearby else {
+        return Err(Error::Damaged("an OPF file is read together with the files it lists"));
+    };
+    let opf = input.bytes().to_vec();
+    let package = package::parse(&encoding::decode(&opf), &nearby.name)?;
+    let mut files = vec![(nearby.name.clone(), opf)];
+    for item in package.items {
+        if let Some(data) = (nearby.open)(&item.path) {
+            files.push((item.path, data));
+        }
+    }
+    Ok(Archive::held(files))
+}
+
+/// The same for the files of an EPUB that came some other way.
+fn read_archive(archive: Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let obfuscated = fonts::obfuscated(&archive)?;
     let found = package_path(&archive)?;
     let (package_path, opf) = match archive.read(&found) {
@@ -132,7 +155,13 @@ fn rebuilt_package(archive: &Archive) -> Option<String> {
 
 fn package_path(archive: &Archive) -> Result<String, Error> {
     let missing = Error::Damaged("this ZIP archive is not an EPUB");
-    let container = archive.read("META-INF/container.xml").ok_or(missing.clone())?;
+    let Some(container) = archive.read("META-INF/container.xml") else {
+        // Only the files of a book, or an EPUB that lost its first one.
+        let mut packages: Vec<&str> =
+            archive.names().filter(|n| n.to_ascii_lowercase().ends_with(".opf")).collect();
+        packages.sort_by_key(|n| (n.matches('/').count(), n.len()));
+        return packages.first().map(|p| (*p).to_owned()).ok_or(missing);
+    };
     let doc = parse_xml(&encoding::decode(&container.data)).map_err(|_| missing.clone())?;
     let mut roots = doc.descendants(0).filter(|(_, e)| doc.name(e) == "rootfile");
     let package = roots.find(|(_, e)| {
