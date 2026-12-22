@@ -42,6 +42,8 @@ const CHUNK: usize = 16;
 
 pub fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let pdf = Pdf::new(input.keep()).map_err(|e| match e {
+        // The library keeps the kinds of this to itself; it says them.
+        LoadPdfError::Decryption(why) if why.to_string().contains("password") => Error::Locked,
         LoadPdfError::Decryption(_) => Error::Protected,
         LoadPdfError::Invalid => Error::Damaged("this PDF cannot be opened"),
     })?;

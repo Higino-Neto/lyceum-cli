@@ -83,7 +83,7 @@ RUN tar -xzf /tmp/lyceum-cli-*.tar.gz -C /tmp && mv /tmp/lyceum-cli-*/lyceum-cli
 
 ```toml
 [dependencies]
-lyceum-convert = { git = "https://github.com/Higino-Neto/lyceum-cli", tag = "v0.1.0" }
+lyceum-convert = { git = "https://github.com/Higino-Neto/lyceum-cli", tag = "v0.2.0" }
 ```
 
 ```rust

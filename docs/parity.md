@@ -12,24 +12,24 @@ Within what this converter is for, the most useful first.
 |---|---|
 | Chapters found reliably in a PDF without an outline | Calibre |
 | `info`: title, authors, contents and cover of a book, without converting it | Calibre, boko, MuPDF (PDF) |
-| Kindle KFX, read and write | boko; Calibre with plugins |
-| Comics in CBR and CB7 | Calibre |
-| Password for a protected PDF. It is refused, and the message wrongly says DRM | MuPDF |
+| Password for a protected PDF or document. They are refused | MuPDF |
 | Find and replace in the text, with regular expressions | Calibre; kepubify, plain text |
 | `polish`: fonts cut down to the letters used, CSS rules nothing uses | Calibre |
 | A printed table of contents in the PDF. There are only bookmarks | Calibre |
 | Encoding of a text file given by hand, when the guess is wrong | Calibre, kepubify |
-| Less memory: up to 580 MB, where boko stays under 80 | boko, MuPDF |
+| Less memory: up to 300 MB from PDF, where boko stays under 80 on what it converts | boko, MuPDF |
+| KFX with the book's own fonts, and vertical writing | not measured |
+| Files of old formats and KFX opened on the devices themselves | Calibre, by its users |
 
 ## Later
 
 | Missing | Who has it |
 |---|---|
-| Write ODT and RTF | Pandoc, LibreOffice; Calibre, RTF |
-| Write MOBI, for Kindles from before 2012 | Calibre |
-| Write EPUB 2 | Calibre, Pandoc |
-| Read the old Word format, DOC | LibreOffice |
-| Read DjVu and CHM | Calibre |
+| Write the old Word format, DOC | LibreOffice |
+| Automatic lists of Word 6 and 95, and Word 2 | LibreOffice |
+| Drawings of Windows, WMF and EMF, in documents | LibreOffice |
+| PDB of Plucker and Haodoo | Calibre |
+| CBR of the oldest and rarest kinds of RAR | not measured |
 | Only some pages of a PDF | MuPDF |
 | Page size and margins of a DOCX | Calibre |
 | A DOCX made to look like a given one | Pandoc |
@@ -44,7 +44,6 @@ Within what this converter is for, the most useful first.
 | Missing | Who has it |
 |---|---|
 | LaTeX, Typst, wikis, slides, citations, filters | Pandoc |
-| LIT, LRF, PDB, PML, RB, SNB, TCR | Calibre |
 | News, library, device transfer, editor | Calibre |
 | Text recognition in scanned pages | programs with trained models |
 | Drawing, signing and joining PDFs | MuPDF |

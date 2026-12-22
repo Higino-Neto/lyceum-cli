@@ -10,6 +10,9 @@ Each step is finished before the next one starts.
    application.
 4. **DOCX to EPUB, and back.** Done.
 
-5. **What the others have and this one lacks.** [The list](parity.md), in order.
+5. **Every format that matters.** Done in 0.2: 39 read, 26 written. To do: trying the
+   files on the devices themselves.
+
+6. **What the others have and this one lacks.** [The list](parity.md), in order.
 
 Then packages on crates.io, npm and Homebrew.

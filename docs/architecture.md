@@ -29,7 +29,10 @@ little more than the text itself, and going through it is a loop.
 | `markup/` | XHTML in (a strict parser, then an HTML one for broken files), cleaned, and out |
 | `css.rs` | Walks a stylesheet and lets an `Editor` change it |
 | `images.rs` | Converts and shrinks pictures for devices with limits |
-| `epub/`, `kf8/`, `pdf/` | One folder for each format |
+| `epub/`, `kf8/`, `kfx/`, `pdf/`… | One folder for each format |
+| `docx/write.rs` | Also makes the paragraphs and runs that RTF, ODT and the old formats write |
+| `doc/` | Takes an old Word document apart and hands the parts to the DOCX reader |
+| `old/` | Formats of devices no longer made, behind the feature `old-formats` |
 | `layout/` | Sets a book in pages, for any paged output. Knows nothing about PDF |
 | `util/` | ZIP, paths, character encodings, text |
 

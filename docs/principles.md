@@ -1,7 +1,8 @@
 # Principles
 
-1. **Few formats, done very well.** PDF, EPUB and DOCX come first. A format is
-   added when the previous ones are solid.
+1. **The main formats done very well, the others well enough to save a
+   book.** PDF, EPUB and DOCX come first. A format is added when the previous ones are
+   solid.
 2. **One model, no pair converters by default.** A reader produces the model, a
    writer consumes it. A dedicated A to B route needs a measurement showing that
    the model costs more than 25 % and more than 100 ms on real books.
