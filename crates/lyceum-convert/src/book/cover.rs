@@ -29,7 +29,7 @@ impl Book {
             let same = resource.media_type == kind;
             match if same { Some(data.to_vec()) } else { reencode(data, &resource.media_type) } {
                 Some(bytes) => {
-                    resource.data = bytes;
+                    resource.data = bytes.into();
                     return;
                 }
                 // A drawing or a kind that cannot be written: a new file instead.
@@ -40,7 +40,7 @@ impl Book {
         self.resources.push(super::Resource {
             path: path.clone(),
             media_type: kind.into(),
-            data: data.to_vec(),
+            data: data.into(),
         });
         if current.is_none() || !self.shows(&path) {
             self.add_cover_page(&path);
@@ -65,9 +65,9 @@ impl Book {
             };
             self.resources.par_iter_mut().filter(|r| r.media_type == "image/webp").for_each(|resource| {
                 if let Ok(Some((data, kind))) =
-                    images::prepare(&resource.data, &resource.media_type, &limits, &|_| None)
+                    images::prepare(&resource.data.bytes(), &resource.media_type, &limits, &|_| None)
                 {
-                    resource.data = data;
+                    resource.data = data.into();
                     resource.media_type = kind.into();
                 }
             });
@@ -75,8 +75,8 @@ impl Book {
         }
         self.resources.par_iter_mut().filter(|r| r.is_image()).for_each(|resource| {
             let grey = grey && cover.as_deref() != Some(&resource.path);
-            if let Ok(Some(data)) = images::fit(&resource.data, screen, grey) {
-                resource.data = data;
+            if let Ok(Some(data)) = images::fit(&resource.data.bytes(), screen, grey) {
+                resource.data = data.into();
             }
         });
     }
@@ -131,9 +131,9 @@ impl Book {
             }
         });
         self.resources.par_iter_mut().filter(|r| r.is_stylesheet()).for_each(|sheet| {
-            let text = String::from_utf8_lossy(&sheet.data).into_owned();
+            let text = sheet.data.text();
             let edited = css::edit(&text, &mut Renamer { base: &sheet.path, renames });
-            sheet.data = edited.into_bytes();
+            sheet.data = edited.into();
         });
     }
 
@@ -267,15 +267,15 @@ mod tests {
         book.resources.push(Resource {
             path: "c.jpg".into(),
             media_type: "image/jpeg".into(),
-            data: old.clone(),
+            data: old.clone().into(),
         });
         book.cover = Some("c.jpg".into());
         let png = images::png(&DynamicImage::new_rgb8(30, 40)).unwrap();
         book.set_cover(&png, &mut Vec::new());
         assert_eq!(book.cover.as_deref(), Some("c.jpg"));
         assert_eq!(book.resources.len(), 1);
-        assert_eq!(media::sniff(&book.resources[0].data), Some("image/jpeg"));
-        assert_ne!(book.resources[0].data, old);
+        assert_eq!(media::sniff(&book.resources[0].data.bytes()), Some("image/jpeg"));
+        assert_ne!(book.resources[0].data.bytes(), old);
     }
 
     #[test]
@@ -289,9 +289,13 @@ mod tests {
     fn pictures_fit_a_grey_screen() {
         let mut book = book();
         let data = jpeg(4000, 3000, [10, 120, 250]);
-        book.resources.push(Resource { path: "a.jpg".into(), media_type: "image/jpeg".into(), data });
+        book.resources.push(Resource {
+            path: "a.jpg".into(),
+            media_type: "image/jpeg".into(),
+            data: data.into(),
+        });
         book.fit_pictures(Profile::Kindle, true);
-        let picture = image::load_from_memory(&book.resources[0].data).unwrap();
+        let picture = image::load_from_memory(&book.resources[0].data.bytes()).unwrap();
         assert_eq!((picture.width(), picture.height()), (1680, 1260));
         assert_eq!(picture.color().channel_count(), 1);
     }

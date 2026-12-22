@@ -7,13 +7,14 @@ use crate::book::{Book, Contents, Metadata, TocEntry};
 use crate::epub::opf_facts;
 use crate::error::Error;
 use crate::report::Warning;
-use crate::util::{encoding, path, zip::Archive};
+use crate::util::{encoding, input::Input, path, zip::Archive};
 
-pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    if data.starts_with(b"PK") {
-        return zipped(&Archive::open(data)?, warnings);
+pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let head = input.head();
+    if head.starts_with(b"PK") {
+        return zipped(&Archive::open(input)?, warnings);
     }
-    let source = encoding::decode_guessing(data);
+    let source = encoding::decode_guessing(input.bytes());
     let metadata = facts(&source);
     let mut pictures = Vec::new();
     let source = take_data_urls(&source, "images/picture-", &mut pictures);
@@ -99,7 +100,7 @@ fn zipped(archive: &Archive, warnings: &mut Vec<Warning>) -> Result<Book, Error>
         if is_page(name) || opf.as_ref().is_some_and(|(o, _)| o == &name) {
             continue;
         }
-        if let Some(file) = archive.read(name) {
+        if let Some(file) = archive.leave(name) {
             if file.damaged {
                 warnings.push(Warning::DamagedFile { path: (*name).into() });
             }
@@ -233,7 +234,7 @@ mod tests {
             .map(|n| format!("<h2>Chapter {n}</h2>{}", "<p>Some words here.</p>".repeat(3000)))
             .collect();
         let page = format!("<!DOCTYPE html><html><head><title>Book</title></head><body>{body}</body></html>");
-        let book = read(page.as_bytes(), &mut Vec::new()).unwrap();
+        let book = read(&Input::memory(page.as_bytes()), &mut Vec::new()).unwrap();
         assert_eq!(book.chapters.len(), 5);
         assert_eq!(book.toc.len(), 5);
         assert_eq!(book.toc[2].title, "Chapter 3");

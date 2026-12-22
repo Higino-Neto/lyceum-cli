@@ -99,8 +99,8 @@ impl Book {
         let dropped = &appearance.dropped;
         if !dropped.is_empty() {
             self.resources.par_iter_mut().filter(|r| r.is_stylesheet()).for_each(|sheet| {
-                let text = String::from_utf8_lossy(&sheet.data).into_owned();
-                sheet.data = css::edit(&text, &mut Dropper(dropped)).into_bytes();
+                let text = sheet.data.text();
+                sheet.data = css::edit(&text, &mut Dropper(dropped)).into();
             });
         }
         let rules = appearance.rules();
@@ -109,7 +109,7 @@ impl Book {
             self.resources.push(super::Resource {
                 path: path.clone(),
                 media_type: "text/css".into(),
-                data: rules.into_bytes(),
+                data: rules.into(),
             });
             path
         });

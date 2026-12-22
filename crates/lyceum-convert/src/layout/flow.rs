@@ -871,7 +871,8 @@ impl<'c, 'a> Flow<'c, 'a> {
             let end = order[i..=last].iter().map(|&p| set[p].end).max().unwrap_or(0);
             let style = &span.style.inherited;
             let mut run_text = text.text[start..end].to_owned();
-            let mut glyphs: Vec<Glyph> = Vec::new();
+            let count: usize = order[i..=last].iter().map(|&p| set[p].shape.glyphs.len()).sum();
+            let mut glyphs: Vec<Glyph> = Vec::with_capacity(count);
             let from = x;
             for &p in &order[i..=last] {
                 let piece = &set[p];

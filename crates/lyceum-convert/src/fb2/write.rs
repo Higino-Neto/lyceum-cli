@@ -656,8 +656,8 @@ pub(crate) fn write(book: &Book) -> Vec<u8> {
         // Readers of FB2 know JPEG and PNG.
         let (kind, data) = match resource.media_type.as_str() {
             "image/jpeg" | "image/png" => (resource.media_type.clone(), resource.data.clone()),
-            _ => match images::open(&resource.data).ok().and_then(|p| images::png(&p).ok()) {
-                Some(png) => ("image/png".to_owned(), png),
+            _ => match images::open(&resource.data.bytes()).ok().and_then(|p| images::png(&p).ok()) {
+                Some(png) => ("image/png".to_owned(), png.into()),
                 None => continue,
             },
         };
@@ -665,7 +665,7 @@ pub(crate) fn write(book: &Book) -> Vec<u8> {
         push_attribute(&mut out, "id", id);
         push_attribute(&mut out, "content-type", &kind);
         out.push(b'>');
-        out.extend_from_slice(base64::encode(&data).as_bytes());
+        out.extend_from_slice(base64::encode(&data.bytes()).as_bytes());
         out.extend_from_slice(b"</binary>\n");
     }
     out.extend_from_slice(b"</FictionBook>\n");

@@ -7,7 +7,7 @@ use crate::markup::parse_xml;
 use crate::report::Warning;
 use crate::util::numbers::{letters, roman};
 use crate::util::text::collapse;
-use crate::util::{encoding, media, zip::Archive};
+use crate::util::{encoding, input::Input, media, zip::Archive};
 use rustc_hash::FxHashMap;
 use std::fmt::Write;
 
@@ -207,7 +207,7 @@ fn paragraph_format(props: &FxHashMap<String, String>, css: &mut String) {
 struct Reader<'a> {
     doc: &'a Document,
     styles: &'a Styles,
-    archive: &'a Archive<'a>,
+    archive: &'a Archive,
     out: String,
     classes: FxHashMap<String, String>,
     pictures: FxHashMap<String, Option<String>>,
@@ -612,8 +612,8 @@ fn format_number(value: u32, format: &str) -> String {
     }
 }
 
-pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let archive = Archive::open(data)?;
+pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let archive = Archive::open(input)?;
     let parse =
         |path: &str| -> Option<Document> { parse_xml(&encoding::decode(&archive.read(path)?.data)).ok() };
     let content = parse("content.xml").ok_or(Error::Damaged("the text of the document is unreadable"))?;

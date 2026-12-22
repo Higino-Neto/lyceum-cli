@@ -81,7 +81,7 @@ fn read_palmdoc(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error>
             _ => return Err(Error::Damaged("the text is compressed in an unknown way")),
         }
     }
-    let mut book = crate::text::read(&text, false, warnings)?;
+    let mut book = crate::text::read(&crate::util::input::Input::memory(&text), false, warnings)?;
     let name = data.get(..32).unwrap_or(&[]);
     let name = String::from_utf8_lossy(&name[..memchr::memchr(0, name).unwrap_or(name.len())]).into_owned();
     if book.metadata.title.is_empty() || book.metadata.title == "Untitled" {

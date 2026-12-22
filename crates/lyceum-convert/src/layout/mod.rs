@@ -125,9 +125,9 @@ impl Setting {
         // The size most letters have becomes the size asked for.
         let usual = sizes.iter().max_by_key(|s| (s.1, s.0)).map_or(style::MEDIUM, |s| *s.0 as f32 / 100.0);
         let scale = (paper.font_size / usual).clamp(0.2, 5.0);
-        let files: FxHashMap<&str, &Vec<u8>> =
+        let files: FxHashMap<&str, &crate::book::Blob> =
             book.resources.iter().map(|r| (r.path.as_str(), &r.data)).collect();
-        let resource = |path: &str| files.get(path).map(|d| Arc::new(d.to_vec()));
+        let resource = |path: &str| files.get(path).map(|d| d.shared());
         let faces = sheets.faces(book);
         let shelf = Shelf::new(&faces, resource, supplied, &text, &book.metadata.languages);
         Setting {

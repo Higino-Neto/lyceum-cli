@@ -5,9 +5,11 @@
 use crate::book::Book;
 use crate::error::Error;
 use crate::report::Warning;
-use crate::util::zip::Archive;
-use crate::{comic, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Options};
+use crate::util::input::Input;
+use crate::util::zip::{self, Archive, Packed};
+use crate::{comic, docx, epub, fb2, html, kf8, mobi, odt, pdf, rtf, text, Conversion, Finished, Options};
 use std::fmt;
+use std::io::Write;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -111,8 +113,13 @@ impl Format {
 
     /// Recognises a file by its bytes; names lie.
     pub fn detect(data: &[u8]) -> Option<Format> {
+        Format::detect_input(&Input::memory(data))
+    }
+
+    pub(crate) fn detect_input(input: &Input) -> Option<Format> {
+        let data = &input.head()[..];
         if mobi::is_palm_book(data) {
-            return Some(if mobi::has_kf8(data) { Format::Azw3 } else { Format::Mobi });
+            return Some(if mobi::has_kf8(input.bytes()) { Format::Azw3 } else { Format::Mobi });
         }
         if rtf::is_rtf(data) {
             return Some(Format::Rtf);
@@ -122,7 +129,7 @@ impl Format {
             return Some(Format::Pdf);
         }
         if data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06") {
-            return match Archive::open(data) {
+            return match Archive::open(input) {
                 Ok(archive) => zipped(&archive),
                 // A broken archive: reading it will tell what is wrong.
                 Err(_) => Some(Format::Epub),
@@ -221,58 +228,68 @@ impl fmt::Display for Format {
     }
 }
 
-pub(crate) fn read(format: Format, data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+pub(crate) fn read(format: Format, input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     match format {
-        Format::Epub => epub::read(data, warnings),
-        Format::Pdf => pdf::read(data, warnings),
-        Format::Html | Format::Htmlz => html::read(data, warnings),
-        Format::Txt => text::read(data, false, warnings),
-        Format::Markdown => text::read(data, true, warnings),
-        Format::Fb2 | Format::Fbz => fb2::read(data, warnings),
+        Format::Epub => epub::read(input, warnings),
+        Format::Pdf => pdf::read(input, warnings),
+        Format::Html | Format::Htmlz => html::read(input, warnings),
+        Format::Txt => text::read(input, false, warnings),
+        Format::Markdown => text::read(input, true, warnings),
+        Format::Fb2 | Format::Fbz => fb2::read(input, warnings),
         // A KEPUB is an EPUB; the detection says so.
-        Format::Kepub => epub::read(data, warnings),
-        Format::Azw3 | Format::Mobi => mobi::read(data, warnings),
-        Format::Cbz => comic::read(data, warnings),
-        Format::Docx => docx::read(data, warnings),
-        Format::Odt => odt::read(data, warnings),
-        Format::Rtf => rtf::read(data, warnings),
+        Format::Kepub => epub::read(input, warnings),
+        Format::Azw3 | Format::Mobi => mobi::read(input.bytes(), warnings),
+        Format::Cbz => comic::read(input, warnings),
+        Format::Docx => docx::read(input, warnings),
+        Format::Odt => odt::read(input, warnings),
+        Format::Rtf => rtf::read(input.bytes(), warnings),
     }
 }
 
-fn plain(data: Vec<u8>) -> Result<Conversion, Error> {
-    Ok(Conversion { data, ..Conversion::default() })
+pub(crate) fn write(
+    format: Format,
+    book: &Book,
+    options: &Options,
+    out: &mut dyn Write,
+) -> Result<Finished, Error> {
+    let time = options.timestamp;
+    match format {
+        Format::Azw3 => return kf8::write(book, options, out),
+        Format::Pdf => {
+            let Conversion { data, sidecars, warnings } = pdf::write(book, options)?;
+            out.write_all(&data).map_err(Error::output)?;
+            return Ok(Finished { sidecars, warnings });
+        }
+        Format::Epub => epub::write(book, time, epub::Flavour::Standard, out)?,
+        Format::Kepub => epub::write(book, time, epub::Flavour::Kobo, out)?,
+        Format::Html => html::write::write(book, html::write::Packing::Single, time, out)?,
+        Format::Htmlz => html::write::write(book, html::write::Packing::Zipped, time, out)?,
+        Format::Docx => docx::write::write(book, time, out)?,
+        Format::Txt => plain(&text::write::write(book, text::write::Flavour::Plain), out)?,
+        Format::Markdown => plain(&text::write::write(book, text::write::Flavour::Markdown), out)?,
+        Format::Fb2 => plain(&fb2::write::write(book), out)?,
+        Format::Fbz => {
+            let file = Packed::deflated(format!("{}.fb2", file_stem(book)), fb2::write::write(book));
+            zip::write(&[file], out)?;
+        }
+        _ => return Err(Error::Unsupported { format, writing: true }),
+    }
+    Ok(Finished::default())
 }
 
-pub(crate) fn write(format: Format, book: &Book, options: &Options) -> Result<Conversion, Error> {
-    match format {
-        Format::Epub => Ok(Conversion {
-            data: epub::write(book, options.timestamp, epub::Flavour::Standard)?,
-            ..Conversion::default()
-        }),
-        Format::Kepub => Ok(Conversion {
-            data: epub::write(book, options.timestamp, epub::Flavour::Kobo)?,
-            ..Conversion::default()
-        }),
-        Format::Azw3 => kf8::write(book, options),
-        Format::Pdf => pdf::write(book, options),
-        Format::Html => plain(html::write::write(book, html::write::Packing::Single, options.timestamp)?),
-        Format::Htmlz => plain(html::write::write(book, html::write::Packing::Zipped, options.timestamp)?),
-        Format::Txt => plain(text::write::write(book, text::write::Flavour::Plain)),
-        Format::Fb2 => plain(fb2::write::write(book)),
-        Format::Docx => plain(docx::write::write(book, options.timestamp)?),
-        Format::Fbz => {
-            // Named after the book, in letters any system takes.
-            let stem: String =
-                book.metadata.title.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
-            let stem = stem.trim();
-            let name = format!("{}.fb2", if stem.is_empty() { "book" } else { stem });
-            plain(crate::util::zip::write(&[crate::util::zip::Packed::deflated(
-                name,
-                fb2::write::write(book),
-            )])?)
-        }
-        Format::Markdown => plain(text::write::write(book, text::write::Flavour::Markdown)),
-        _ => Err(Error::Unsupported { format, writing: true }),
+fn plain(data: &[u8], out: &mut dyn Write) -> Result<(), Error> {
+    out.write_all(data).map_err(Error::output)
+}
+
+/// The title, in letters any system takes in a name.
+fn file_stem(book: &Book) -> String {
+    let title = &book.metadata.title;
+    let stem: String = title.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
+    let stem = stem.trim();
+    if stem.is_empty() {
+        "book".into()
+    } else {
+        stem.to_owned()
     }
 }
 

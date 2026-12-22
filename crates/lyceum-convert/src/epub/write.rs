@@ -4,14 +4,13 @@
 //! stylesheets stay right.
 use super::package::KEPT_PREFIXES;
 use crate::book::{
-    split_reference, Book, Chapter, Direction, Document, Element, Identifier, Metadata, Namespace, Node,
-    Style, TocEntry,
+    split_reference, Blob, Book, Chapter, Direction, Document, Element, Identifier, Metadata, Namespace,
+    Node, Resource, Style, TocEntry,
 };
 use crate::error::Error;
 use crate::markup::{write_nodes, Output, Rewrite};
 use crate::util::path;
 use crate::util::zip::{self, Packed};
-use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use sha1::{Digest, Sha1};
 
@@ -26,7 +25,12 @@ pub(crate) enum Flavour {
     Kobo,
 }
 
-pub(crate) fn write(book: &Book, timestamp: u64, flavour: Flavour) -> Result<Vec<u8>, Error> {
+pub(crate) fn write(
+    book: &Book,
+    timestamp: u64,
+    flavour: Flavour,
+    out: &mut dyn std::io::Write,
+) -> Result<(), Error> {
     let mut names: FxHashSet<String> = book.chapters.iter().map(|c| c.path.to_lowercase()).collect();
     names.extend(book.resources.iter().map(|r| r.path.to_lowercase()));
     let mut free = |stem: &str, extension: &str| {
@@ -42,8 +46,7 @@ pub(crate) fn write(book: &Book, timestamp: u64, flavour: Flavour) -> Result<Vec
     let identifier = main_identifier(&book.metadata);
     let marks = landmarks(book);
 
-    let chapters = book.chapters.par_iter().map(|c| Packed::deflated(&c.path, chapter(c, book, flavour)));
-    let resources = book.resources.par_iter().map(|r| {
+    let resource = |r: &Resource| {
         let packed = matches!(
             r.media_type.as_str(),
             "image/jpeg" | "image/gif" | "image/webp" | "font/woff" | "font/woff2"
@@ -51,23 +54,26 @@ pub(crate) fn write(book: &Book, timestamp: u64, flavour: Flavour) -> Result<Vec
         if packed {
             Packed::stored(&r.path, r.data.clone())
         } else if r.is_stylesheet() {
-            let data = without_direction(&String::from_utf8_lossy(&r.data))
-                .map_or(r.data.clone(), String::into_bytes);
-            Packed::deflated(&r.path, data)
+            Packed::deflated(&r.path, without_direction(&r.data.text()).map_or(r.data.clone(), Blob::from))
         } else {
             Packed::deflated(&r.path, r.data.clone())
         }
-    });
-    let mut files = vec![
-        // The format wants this one first and uncompressed.
-        Packed::stored("mimetype", b"application/epub+zip".to_vec()),
-        Packed::deflated("META-INF/container.xml", container(&package)),
-        Packed::deflated(&package, package_document(book, &nav, &ncx, &identifier, timestamp, &marks)),
-        Packed::deflated(&nav, navigation(book, &marks)),
-        Packed::deflated(&ncx, ncx_document(book, &identifier)),
-    ];
-    files.par_extend(chapters.chain(resources));
-    zip::write(&files)
+    };
+    let mut archive = zip::Writer::new(out);
+    // The format wants this one first and uncompressed.
+    archive.add(&Packed::stored("mimetype", b"application/epub+zip".to_vec()))?;
+    archive.add(&Packed::deflated("META-INF/container.xml", container(&package)))?;
+    let described = package_document(book, &nav, &ncx, &identifier, timestamp, &marks);
+    archive.add(&Packed::deflated(&package, described))?;
+    archive.add(&Packed::deflated(&nav, navigation(book, &marks)))?;
+    archive.add(&Packed::deflated(&ncx, ncx_document(book, &identifier)))?;
+    archive.add_all(
+        &book.chapters,
+        |c| c.document.source.len(),
+        |c| Packed::deflated(&c.path, chapter(c, book, flavour)),
+    )?;
+    archive.add_all(&book.resources, |r| r.data.weight(), resource)?;
+    archive.finish()
 }
 
 fn container(package: &str) -> Vec<u8> {

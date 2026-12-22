@@ -2,8 +2,10 @@
 use super::index::{pad, put};
 use super::palmdoc::RECORD;
 use super::{base32, id_of};
+use crate::book::Blob;
 use crate::book::{Direction, Metadata};
 use crate::error::Error;
+use std::io::Write;
 
 const NONE: u32 = u32::MAX;
 const UTF8: u32 = 65001;
@@ -230,8 +232,29 @@ pub(super) fn file_name(metadata: &Metadata) -> String {
     name
 }
 
+/// A record: bytes at hand, or a file of the book, taken out when its turn comes.
+pub(super) enum Piece<'a> {
+    Bytes(&'a [u8]),
+    File(&'a Blob),
+}
+
+impl Piece<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Piece::Bytes(data) => data.len(),
+            Piece::File(blob) => blob.len(),
+        }
+    }
+}
+
 /// Puts the records in a Palm database.
-pub(super) fn database(name: &str, id: u32, timestamp: u64, records: &[&[u8]]) -> Result<Vec<u8>, Error> {
+pub(super) fn database(
+    name: &str,
+    id: u32,
+    timestamp: u64,
+    records: &[Piece],
+    sink: &mut dyn Write,
+) -> Result<(), Error> {
     let count =
         u16::try_from(records.len()).map_err(|_| Error::TooLarge("the book needs too many records"))?;
     let start = 80 + 8 * records.len();
@@ -239,7 +262,7 @@ pub(super) fn database(name: &str, id: u32, timestamp: u64, records: &[&[u8]]) -
     if size > u32::MAX as usize {
         return Err(Error::TooLarge("the file would pass 4 GB"));
     }
-    let mut out = Vec::with_capacity(size);
+    let mut out = Vec::with_capacity(start);
     out.extend_from_slice(name.as_bytes());
     out.resize(start, 0);
     let date = (timestamp + EPOCH) as u32;
@@ -248,11 +271,25 @@ pub(super) fn database(name: &str, id: u32, timestamp: u64, records: &[&[u8]]) -
     out[60..68].copy_from_slice(b"BOOKMOBI");
     put(&mut out, 68, id);
     out[76..78].copy_from_slice(&count.to_be_bytes());
+    let mut at = start;
     for (i, record) in records.iter().enumerate() {
-        let at = out.len() as u32;
-        put(&mut out, 78 + 8 * i, at);
+        put(&mut out, 78 + 8 * i, at as u32);
         put(&mut out, 82 + 8 * i, i as u32 + 1);
-        out.extend_from_slice(record);
+        at += record.len();
     }
-    Ok(out)
+    sink.write_all(&out).map_err(Error::output)?;
+    for record in records {
+        let written = match record {
+            Piece::Bytes(data) => sink.write_all(data),
+            Piece::File(blob) => {
+                let data = blob.bytes();
+                if data.len() != blob.len() {
+                    return Err(Error::Damaged("the source could not be read to the end"));
+                }
+                sink.write_all(&data)
+            }
+        };
+        written.map_err(Error::output)?;
+    }
+    Ok(())
 }

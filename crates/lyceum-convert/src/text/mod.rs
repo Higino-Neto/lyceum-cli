@@ -9,6 +9,7 @@ use crate::book::{Contents, Metadata};
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::encoding;
+use crate::util::input::Input;
 
 const STYLE_PATH: &str = "styles/text.css";
 
@@ -72,14 +73,14 @@ pub(crate) fn looks_like_markdown(head: &str) -> bool {
 }
 
 pub(crate) fn read(
-    data: &[u8],
+    input: &Input,
     markdown: bool,
     warnings: &mut Vec<Warning>,
 ) -> Result<crate::book::Book, Error> {
     let unzipped;
-    let (data, markdown) = if data.starts_with(b"PK\x03\x04") {
+    let (data, markdown) = if input.head().starts_with(b"PK\x03\x04") {
         // The largest text in the archive is the book.
-        let archive = crate::util::zip::Archive::open(data)?;
+        let archive = crate::util::zip::Archive::open(input)?;
         let is_text = |n: &str| {
             let n = n.to_ascii_lowercase();
             n.ends_with(".txt") || n.ends_with(".md") || n.ends_with(".markdown")
@@ -97,7 +98,7 @@ pub(crate) fn read(
         let lower = name.to_ascii_lowercase();
         (&unzipped[..], markdown || lower.ends_with(".md") || lower.ends_with(".markdown"))
     } else {
-        (data, markdown)
+        (input.bytes(), markdown)
     };
     let text = encoding::decode_guessing(data);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);

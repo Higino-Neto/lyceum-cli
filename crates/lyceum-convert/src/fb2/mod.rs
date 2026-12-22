@@ -8,7 +8,7 @@ use crate::error::Error;
 use crate::markup::parse_xml;
 use crate::report::Warning;
 use crate::util::text::collapse;
-use crate::util::{base64, encoding, media, zip::Archive};
+use crate::util::{base64, encoding, input::Input, media, zip::Archive};
 use rustc_hash::FxHashMap;
 
 const STYLE_PATH: &str = "styles/fb2.css";
@@ -33,17 +33,17 @@ table { border-collapse: collapse; margin: 1em auto; }
 th, td { border: 1px solid #999; padding: 0.2em 0.5em; }
 ";
 
-pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     let unzipped;
-    let data = if data.starts_with(b"PK") {
-        let archive = Archive::open(data)?;
+    let data = if input.head().starts_with(b"PK") {
+        let archive = Archive::open(input)?;
         let name = archive.names().find(|n| n.to_ascii_lowercase().ends_with(".fb2")).map(str::to_owned);
         let name = name.ok_or(Error::Damaged("the archive holds no FictionBook"))?;
         unzipped =
             archive.read(&name).ok_or(Error::Damaged("the FictionBook in the archive is unreadable"))?.data;
         &unzipped[..]
     } else {
-        data
+        input.bytes()
     };
     let source = encoding::decode(data);
     let doc = parse_xml(&source).map_err(|_| Error::Damaged("the FictionBook is not well-formed"))?;
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn reads_sections_notes_and_facts() {
         let mut warnings = Vec::new();
-        let book = read(BOOK.as_bytes(), &mut warnings).unwrap();
+        let book = read(&Input::memory(BOOK.as_bytes()), &mut warnings).unwrap();
         assert_eq!(book.metadata.title, "Stars");
         assert_eq!(book.metadata.contributors[0].sort.as_deref(), Some("Petrov, Ivan"));
         assert_eq!(book.metadata.series.as_ref().unwrap().position.as_deref(), Some("2"));

@@ -63,7 +63,7 @@ impl<'a> Styles<'a> {
         let ready: Vec<(String, Option<&'static str>)> = sources
             .par_iter()
             .map(|&(place, css)| match self.sheets.get(place).filter(|_| css.is_empty()) {
-                Some(sheet) => self.sheet(&String::from_utf8_lossy(&sheet.data), place, 0),
+                Some(sheet) => self.sheet(&sheet.data.text(), place, 0),
                 None => self.sheet(css, &format!("{place}/style"), 0),
             })
             .collect();
@@ -97,7 +97,7 @@ impl Editor for Kindle<'_> {
         }
         let path = path::resolve(self.path, css::import_href(prelude)?).0;
         let sheet = self.styles.sheets.get(path.as_str())?;
-        let (css, vertical) = self.styles.sheet(&String::from_utf8_lossy(&sheet.data), &path, self.depth + 1);
+        let (css, vertical) = self.styles.sheet(&sheet.data.text(), &path, self.depth + 1);
         self.vertical = self.vertical.or(vertical);
         let media = prelude.rsplit([')', '"', '\'']).next().unwrap_or("").trim();
         Some(if media.is_empty() { css } else { format!("@media {media} {{\n{css}}}") })
@@ -267,7 +267,7 @@ impl Editor for Sizes {
 fn base_size(book: &Book) -> f64 {
     let mut sizes = Sizes::default();
     for resource in book.resources.iter().filter(|r| r.is_stylesheet()) {
-        css::edit(&String::from_utf8_lossy(&resource.data), &mut sizes);
+        css::edit(&resource.data.text(), &mut sizes);
     }
     for style in book.chapters.iter().flat_map(|c| &c.styles) {
         if let Style::Embedded(css) = style {

@@ -1,7 +1,7 @@
 //! `lyceum-cli convert`: one book, or many at once. `lyceum-cli polish`: the
 //! same, with what nothing uses taken out and pictures packed tighter.
 use lexopt::prelude::*;
-use lyceum_convert::{convert_from, Format, Options, Warning, CHOICES};
+use lyceum_convert::{convert_file, convert_from, Finished, Format, Options, Warning, CHOICES};
 use rayon::prelude::*;
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Read, Write};
@@ -354,58 +354,94 @@ fn convert_one(job: &Job, arguments: &Arguments, timestamp: u64) -> Outcome {
         if !stdout && arguments.no_clobber && job.output.exists() {
             return Err(Problem(Failure::Output, format!("{} exists", job.output.display())));
         }
-        let input = if stdin {
-            let mut data = Vec::new();
-            std::io::stdin().read_to_end(&mut data).map_err(|e| Problem(Failure::Input, e.to_string()))?;
-            data
-        } else {
-            read_file(&job.input)?
-        };
         let mut options = arguments.options.clone();
         options.timestamp = timestamp;
         if !stdin {
             options.title = job.input.file_stem().map(|s| s.to_string_lossy().into_owned());
         }
         let named = job.input.file_name().and_then(|n| Format::from_name(&n.to_string_lossy()));
-        let result = convert_from(&input, named, job.format, &options).map_err(|e| {
+        let explain = |e: lyceum_convert::Error| {
+            use lyceum_convert::Error;
             let kind = match e {
-                lyceum_convert::Error::UnknownFormat | lyceum_convert::Error::Unsupported { .. } => {
-                    Failure::Format
-                }
+                Error::UnknownFormat | Error::Unsupported { .. } => Failure::Format,
+                Error::Output(_) => Failure::Output,
                 _ => Failure::Convert,
             };
             Problem(kind, e.to_string())
-        })?;
-        let warnings = result.warnings.clone();
-        if stdout {
-            let mut out = std::io::stdout().lock();
-            out.write_all(&result.data)
-                .and_then(|()| out.flush())
-                .map_err(|e| Problem(Failure::Output, e.to_string()))?;
-            return Ok(warnings);
+        };
+        if stdin || stdout {
+            let input = if stdin {
+                let mut data = Vec::new();
+                std::io::stdin()
+                    .read_to_end(&mut data)
+                    .map_err(|e| Problem(Failure::Input, e.to_string()))?;
+                data
+            } else {
+                read_file(&job.input)?
+            };
+            let result = convert_from(&input, named, job.format, &options).map_err(explain)?;
+            if stdout {
+                let mut out = std::io::stdout().lock();
+                out.write_all(&result.data)
+                    .and_then(|()| out.flush())
+                    .map_err(|e| Problem(Failure::Output, e.to_string()))?;
+                return Ok(result.warnings);
+            }
+            save(job, arguments.no_clobber, |out| {
+                out.write_all(&result.data).map_err(|e| describe(&job.output, e))?;
+                Ok(Finished { sidecars: result.sidecars, warnings: result.warnings })
+            })
+        } else {
+            let file = std::fs::File::open(&job.input).and_then(|file| match file.metadata()?.is_file() {
+                true => Ok(file),
+                false => Err(std::io::Error::other("this is not a file")),
+            });
+            let file = file.map_err(|e| Problem(Failure::Input, format!("{}: {e}", job.input.display())))?;
+            save(job, arguments.no_clobber, |out| {
+                convert_file(file, named, job.format, &options, out).map_err(explain)
+            })
         }
-        let describe =
-            |path: &Path, e: std::io::Error| Problem(Failure::Output, format!("{}: {e}", path.display()));
-        if let Some(folder) = job.output.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(folder).map_err(|e| describe(folder, e))?;
-        }
-        save(&job.output, &result.data, arguments.no_clobber).map_err(|e| describe(&job.output, e))?;
-        for (extension, data) in &result.sidecars {
-            let path = job.output.with_extension(extension);
-            save(&path, data, false).map_err(|e| describe(&path, e))?;
-        }
-        Ok(warnings)
     })();
     Outcome { seconds: started.elapsed().as_secs_f64(), result }
 }
 
+fn describe(path: &Path, e: std::io::Error) -> Problem {
+    Problem(Failure::Output, format!("{}: {e}", path.display()))
+}
+
+/// Writes the book, and the files that go with it.
+fn save(
+    job: &Job,
+    no_clobber: bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<Finished, Problem>,
+) -> Result<Vec<Warning>, Problem> {
+    if let Some(folder) = job.output.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(folder).map_err(|e| describe(folder, e))?;
+    }
+    let finished = put(&job.output, no_clobber, write)?;
+    for (extension, data) in &finished.sidecars {
+        let path = job.output.with_extension(extension);
+        put(&path, false, |out| out.write_all(data).map_err(|e| describe(&path, e)))?;
+    }
+    Ok(finished.warnings)
+}
+
 /// Writes next to the destination and renames, so a failure leaves no half file.
-fn save(path: &Path, data: &[u8], no_clobber: bool) -> std::io::Result<()> {
+fn put<T>(
+    path: &Path,
+    no_clobber: bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<T, Problem>,
+) -> Result<T, Problem> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(format!(".{}.part", std::process::id()));
     let partial = path.with_file_name(name);
-    let result = std::fs::write(&partial, data).and_then(|()| {
-        if no_clobber {
+    let result = (|| {
+        let file = std::fs::File::create(&partial).map_err(|e| describe(path, e))?;
+        let mut out = std::io::BufWriter::with_capacity(64 * 1024, file);
+        let made = write(&mut out)?;
+        out.flush().map_err(|e| describe(path, e))?;
+        drop(out);
+        let named = if no_clobber {
             // A link fails when the name is taken, where a rename would replace.
             std::fs::hard_link(&partial, path).or_else(|e| match e.kind() {
                 std::io::ErrorKind::AlreadyExists => Err(e),
@@ -413,8 +449,10 @@ fn save(path: &Path, data: &[u8], no_clobber: bool) -> std::io::Result<()> {
             })
         } else {
             std::fs::rename(&partial, path)
-        }
-    });
+        };
+        named.map_err(|e| describe(path, e))?;
+        Ok(made)
+    })();
     let _ = std::fs::remove_file(&partial);
     result
 }

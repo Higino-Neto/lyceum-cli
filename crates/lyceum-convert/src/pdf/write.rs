@@ -51,7 +51,14 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     let paper = options.paper.checked();
     let setting = Setting::new(book, &paper, &options.fonts);
     let sheets = setting.sheets(book, &paper);
-    paint(book, options, &setting, &sheets, None)
+    paint(book, options, &setting, Set::Done(sheets), None)
+}
+
+/// Chapters set in pages: some are painted again later, others only once, and
+/// need not outlive that.
+pub(crate) enum Set<'a> {
+    Kept(&'a [Sheet]),
+    Done(Vec<Sheet>),
 }
 
 /// Pages already set, as a file. With `tint` it is made for a screen that shows
@@ -60,12 +67,18 @@ pub(crate) fn paint(
     book: &Book,
     options: &Options,
     setting: &Setting,
-    sheets: &[Sheet],
+    sheets: Set,
     tint: Option<Tint>,
 ) -> Result<Conversion, Error> {
     let paper = options.paper.checked();
     let mut warnings = losses(book);
-    let places = Places::new(book, sheets, &paper);
+    let (kept, mut done) = match sheets {
+        Set::Kept(sheets) => (sheets, Vec::new()),
+        Set::Done(sheets) => (&[][..], sheets),
+    };
+    let all = if done.is_empty() { kept } else { &done };
+    let places = Places::new(book, all, &paper);
+    let count = all.iter().map(Sheet::count).sum();
 
     let fonts = setting.shelf.open();
     let mut painter = Painter {
@@ -80,7 +93,7 @@ pub(crate) fn paint(
         blank: 0,
         places: &places,
         tree: Vec::new(),
-        running: Running::new(book, options, &places, sheets.iter().map(Sheet::count).sum()),
+        running: Running::new(book, options, &places, count),
         tint,
     };
     let mut document = match tint {
@@ -94,15 +107,17 @@ pub(crate) fn paint(
     };
     let mut number = 0;
     let mut shown = 0;
-    for sheet in sheets {
+    let mut paint = |sheet: &Sheet| {
         if let Some((source, alt, size)) = &sheet.bleed {
             painter.whole_page(&mut document, source, alt, (*size, sheet.frame), &sheet.behind)?;
             shown += sheet.behind.iter().flat_map(|l| l.chars()).filter(|c| c.is_alphanumeric()).count();
             number += 1;
-            continue;
+            return Ok(());
         }
-        painter.sheet(&mut document, sheet, &mut number)?;
-    }
+        painter.sheet(&mut document, sheet, &mut number)
+    };
+    kept.iter().try_for_each(&mut paint)?;
+    done.drain(..).try_for_each(|sheet| paint(&sheet))?;
     if number == 0 {
         // A book with nothing in it still is a file that opens.
         document.start_page_with(PageSettings::new(size(paper.width, paper.height)?)).finish();
@@ -134,7 +149,7 @@ fn losses(book: &Book) -> Vec<Warning> {
         media += doc.nodes().iter().filter(is_media).count();
     }
     let vertical = |css: &[u8]| memchr::memmem::find(css, b"vertical-rl").is_some();
-    let sheets = book.resources.iter().filter(|r| r.is_stylesheet() && vertical(&r.data)).count();
+    let sheets = book.resources.iter().filter(|r| r.is_stylesheet() && vertical(&r.data.bytes())).count();
     let mut out = vec![];
     if media > 0 {
         out.push(Warning::Removed { what: "videos and sounds".into(), count: media });
@@ -211,7 +226,7 @@ impl Sheet {
 struct Painter<'a> {
     book: &'a Book,
     paper: &'a Paper,
-    files: FxHashMap<&'a str, &'a Vec<u8>>,
+    files: FxHashMap<&'a str, &'a book::Blob>,
     set: &'a Fonts<'a>,
     shaper: Shaper<'a>,
     fonts: FxHashMap<u16, Option<Font>>,
@@ -635,7 +650,7 @@ impl Painter<'_> {
 
     fn read(&self, source: &Source) -> Option<Picture> {
         let files = &self.files;
-        let lookup = |href: &str| files.get(split_reference(href)?.0).map(|d| d.as_slice());
+        let lookup = |href: &str| files.get(split_reference(href)?.0).map(|d| d.bytes());
         let drawing = |svg: &[u8]| {
             let tree = images::vector(svg, &lookup, None).ok()?;
             let Some(tint) = self.tint.filter(|t| t.is_dark() && Tint::is_lost(&tree)) else {
@@ -649,8 +664,9 @@ impl Painter<'_> {
         };
         let data = match source {
             Source::Drawing(svg) => return drawing(svg.as_bytes()),
-            Source::File(path) => *self.files.get(&**path)?,
+            Source::File(path) => self.files.get(&**path)?.shared(),
         };
+        let data = &data;
         let kind = crate::util::media::sniff(data);
         if kind == Some("image/svg+xml") || kind.is_none() && memchr::memmem::find(data, b"<svg").is_some() {
             return drawing(data);

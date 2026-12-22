@@ -112,6 +112,6 @@ pub fn entry(title: &str, href: &str, level: usize) -> TocEntry {
     TocEntry { title: title.into(), href: href.into(), level }
 }
 
-pub fn text_of(resource: &Resource) -> &str {
-    std::str::from_utf8(&resource.data).unwrap()
+pub fn text_of(resource: &Resource) -> String {
+    resource.data.text()
 }

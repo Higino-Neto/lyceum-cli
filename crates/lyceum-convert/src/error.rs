@@ -15,6 +15,8 @@ pub enum Error {
     Protected,
     /// A limit of this library or of the output format.
     TooLarge(&'static str),
+    /// The new book could not be written.
+    Output(String),
     /// A bug: the output did not pass its own check.
     Internal(&'static str),
 }
@@ -28,8 +30,15 @@ impl fmt::Display for Error {
             Error::Damaged(what) => write!(f, "damaged file: {what}"),
             Error::Protected => f.write_str("the book is protected (DRM) and cannot be converted"),
             Error::TooLarge(what) => write!(f, "too large: {what}"),
+            Error::Output(what) => f.write_str(what),
             Error::Internal(what) => write!(f, "internal error: {what}"),
         }
+    }
+}
+
+impl Error {
+    pub(crate) fn output(error: std::io::Error) -> Self {
+        Error::Output(error.to_string())
     }
 }
 

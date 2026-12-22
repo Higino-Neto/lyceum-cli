@@ -78,7 +78,7 @@ impl Book {
             }
             for resource in next {
                 read.insert(resource.path.clone());
-                let text = String::from_utf8_lossy(&resource.data);
+                let text = resource.data.text();
                 if resource.is_stylesheet() {
                     css::edit(&text, &mut Uses { base: &resource.path, found: &mut used });
                 } else {
@@ -99,10 +99,10 @@ impl Book {
         self.resources
             .par_iter_mut()
             .filter(|r| r.media_type == "image/png")
-            .map(|resource| match repack(&resource.data) {
+            .map(|resource| match repack(&resource.data.bytes()) {
                 Some(smaller) if smaller.len() < resource.data.len() => {
                     let saved = resource.data.len() - smaller.len();
-                    resource.data = smaller;
+                    resource.data = smaller.into();
                     saved
                 }
                 _ => 0,

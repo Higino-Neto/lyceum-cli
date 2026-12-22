@@ -13,7 +13,7 @@ use crate::error::Error;
 use crate::markup::parse_xml;
 use crate::report::Warning;
 use crate::util::text::collapse;
-use crate::util::{encoding, zip::Archive};
+use crate::util::{encoding, input::Input, zip::Archive};
 use body::{Shared, Walker};
 use rustc_hash::FxHashMap;
 use std::fmt::Write;
@@ -76,8 +76,8 @@ pub(crate) fn is_docx(names: &[String]) -> bool {
         || (names.iter().any(|n| n == "[content_types].xml") && names.iter().any(|n| n.starts_with("word/")))
 }
 
-pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let archive = Archive::open(data)?;
+pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let archive = Archive::open(input)?;
     let read = |path: &str| -> Option<Vec<u8>> {
         let file = archive.read(path)?;
         Some(file.data)
@@ -287,7 +287,9 @@ mod tests {
                     .to_owned(),
             ),
         ];
-        write(&files.map(|(n, d)| Packed::stored(n, d.into_bytes()))).unwrap()
+        let mut out = Vec::new();
+        write(&files.map(|(n, d)| Packed::stored(n, d.into_bytes())), &mut out).unwrap();
+        out
     }
 
     #[test]
@@ -313,7 +315,7 @@ mod tests {
         );
         let notes = "<w:footnote w:id=\"7\"><w:p><w:r><w:t>A nota.</w:t></w:r></w:p></w:footnote>";
         let mut warnings = Vec::new();
-        let book = read(&docx(&body, numbering, notes), &mut warnings).unwrap();
+        let book = read(&Input::memory(&docx(&body, numbering, notes)), &mut warnings).unwrap();
         assert_eq!(book.metadata.title, "Teste");
         assert_eq!(book.metadata.language(), "pt-BR");
         assert_eq!(book.toc.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Capítulo"]);

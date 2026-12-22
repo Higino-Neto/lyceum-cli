@@ -42,7 +42,7 @@ pub(crate) struct Face {
 
 /// Every stylesheet of a book, read once.
 pub(crate) struct Sheets<'a> {
-    files: FxHashMap<&'a str, &'a [u8]>,
+    files: FxHashMap<&'a str, &'a crate::book::Blob>,
     usual: Arc<Sheet>,
     read: FxHashMap<&'a str, Arc<Sheet>>,
     page: (f32, f32),
@@ -88,7 +88,7 @@ impl Styled {
 }
 
 struct Collector<'a> {
-    files: &'a FxHashMap<&'a str, &'a [u8]>,
+    files: &'a FxHashMap<&'a str, &'a crate::book::Blob>,
     path: String,
     depth: usize,
     page: (f32, f32),
@@ -110,7 +110,7 @@ impl Editor for Collector<'_> {
             self.depth += 1;
             let media = prelude.rsplit([')', '"', '\'']).next().unwrap_or("").trim().to_owned();
             if applies(&media, self.page) {
-                self.read(&String::from_utf8_lossy(data));
+                self.read(&data.text());
             }
             self.depth -= 1;
             self.path = outer;
@@ -259,12 +259,12 @@ impl Sheet {
 
 impl<'a> Sheets<'a> {
     pub fn new(book: &'a Book, page: (f32, f32)) -> Self {
-        let files: FxHashMap<&str, &[u8]> =
-            book.resources.iter().map(|r| (r.path.as_str(), &r.data[..])).collect();
+        let files: FxHashMap<&str, &crate::book::Blob> =
+            book.resources.iter().map(|r| (r.path.as_str(), &r.data)).collect();
         let mut sheets = Sheets { files, usual: Arc::default(), read: FxHashMap::default(), page };
         sheets.usual = Arc::new(sheets.sheet(include_str!("default.css"), ""));
         for resource in book.resources.iter().filter(|r| r.is_stylesheet()) {
-            let sheet = sheets.sheet(&String::from_utf8_lossy(&resource.data), &resource.path);
+            let sheet = sheets.sheet(&resource.data.text(), &resource.path);
             sheets.read.insert(&resource.path, Arc::new(sheet));
         }
         sheets
@@ -314,6 +314,11 @@ impl<'a> Sheets<'a> {
         let start = Style::default();
         let mut root_size = start.inherited.size;
         let mut found: Vec<(Pseudo, Rank, &Rule)> = Vec::new();
+        // Most elements are like another before them: the same rules in the
+        // same place. They share one style.
+        type Like = (usize, Vec<(u8, bool, usize, u32)>);
+        type Made = (Arc<Style>, Vec<(Pseudo, Arc<Style>)>);
+        let mut made: FxHashMap<Like, Made> = FxHashMap::default();
         for (index, node) in doc.nodes().iter().enumerate() {
             let Node::Open(element) = node else { continue };
             let parent = match index {
@@ -335,6 +340,24 @@ impl<'a> Sheets<'a> {
                 });
             }
             found.sort_by_key(|f| (f.0 as u8, f.1));
+            let alone = index == 0
+                || matches!(doc.name(element), "td" | "th")
+                || doc.attributes(element).any(|(name, _)| {
+                    matches!(name, "style" | "lang" | "xml:lang" | "hidden" | "aria-hidden" | "type")
+                });
+            let like = (!alone).then(|| {
+                let above =
+                    out.styles[places[index].parent as usize].as_ref().map_or(0, |s| Arc::as_ptr(s) as usize);
+                let rules = found.iter().map(|(pseudo, rank, _)| (*pseudo as u8, rank.0, rank.5, rank.6));
+                (above, rules.collect::<Vec<_>>())
+            });
+            if let Some((style, generated)) = like.as_ref().and_then(|like| made.get(like)) {
+                out.styles[index] = Some(style.clone());
+                let generated =
+                    generated.iter().map(|(pseudo, style)| ((index as u32, *pseudo), style.clone()));
+                out.generated.extend(generated);
+                continue;
+            }
             let own = doc.attribute(element, "style").map(inline).unwrap_or_default();
             let context = Context { parent, root_size, page: self.page };
             let mut style = Style::inside(parent);
@@ -354,6 +377,7 @@ impl<'a> Sheets<'a> {
                 root_size = style.inherited.size;
             }
             let context = Context { parent: &style, root_size, page: self.page };
+            let mut generated = Vec::new();
             for pseudo in [Pseudo::Before, Pseudo::After, Pseudo::FirstLetter] {
                 if found.iter().all(|f| f.0 != pseudo) {
                     continue;
@@ -370,10 +394,16 @@ impl<'a> Sheets<'a> {
                     && (pseudo == Pseudo::FirstLetter
                         || inner.content.as_ref().is_some_and(|c| !c.is_empty()));
                 if shown {
-                    out.generated.insert((index as u32, pseudo), Arc::new(inner));
+                    let inner = Arc::new(inner);
+                    generated.push((pseudo, inner.clone()));
+                    out.generated.insert((index as u32, pseudo), inner);
                 }
             }
-            out.styles[index] = Some(Arc::new(style));
+            let style = Arc::new(style);
+            if let Some(like) = like {
+                made.insert(like, (style.clone(), generated));
+            }
+            out.styles[index] = Some(style);
         }
         out
     }

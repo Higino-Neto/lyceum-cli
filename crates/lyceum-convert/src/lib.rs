@@ -44,6 +44,7 @@ pub use format::Format;
 pub use layout::Paper;
 pub use options::{BadChoice, Choice, Options, Profile, CHOICES};
 pub use report::Warning;
+use util::input::Input;
 
 /// A finished file.
 #[derive(Debug, Default)]
@@ -54,23 +55,38 @@ pub struct Conversion {
     pub warnings: Vec<Warning>,
 }
 
+/// What goes with a finished file that was written as it was made.
+#[derive(Debug, Default)]
+pub struct Finished {
+    /// As in [`Conversion`].
+    pub sidecars: Vec<(&'static str, Vec<u8>)>,
+    pub warnings: Vec<Warning>,
+}
+
 /// Opens a book, recognising its format by its content.
 pub fn read(data: &[u8]) -> Result<(Book, Vec<Warning>), Error> {
-    let format = Format::detect(data).ok_or(Error::UnknownFormat)?;
+    let input = Input::memory(data);
+    let format = Format::detect_input(&input).ok_or(Error::UnknownFormat)?;
     let mut warnings = Vec::new();
-    let book = format::read(format, data, &mut warnings)?;
+    let book = format::read(format, &input, &mut warnings)?;
     Ok((book, warnings))
 }
 
 pub fn write(book: &Book, format: Format, options: &Options) -> Result<Conversion, Error> {
-    format::write(format, book, options)
+    let mut data = Vec::new();
+    let Finished { sidecars, warnings } = format::write(format, book, options, &mut data)?;
+    Ok(Conversion { data, sidecars, warnings })
 }
 
 /// Opens a book whose name says its format. The bytes win when they clearly
 /// say otherwise; the name settles what bytes cannot tell, like plain text
 /// from Markdown.
 pub fn read_as(data: &[u8], named: Option<Format>) -> Result<(Book, Vec<Warning>), Error> {
-    let detected = Format::detect(data);
+    read_input(&Input::memory(data), named)
+}
+
+fn read_input(input: &Input, named: Option<Format>) -> Result<(Book, Vec<Warning>), Error> {
+    let detected = Format::detect_input(input);
     let textual = |f: Format| matches!(f, Format::Html | Format::Txt | Format::Markdown);
     let plain = |f: Format| matches!(f, Format::Txt | Format::Markdown);
     let format = match (named, detected) {
@@ -85,7 +101,7 @@ pub fn read_as(data: &[u8], named: Option<Format>) -> Result<(Book, Vec<Warning>
         _ => return Err(Error::UnknownFormat),
     };
     let mut warnings = Vec::new();
-    let book = format::read(format, data, &mut warnings)?;
+    let book = format::read(format, input, &mut warnings)?;
     Ok((book, warnings))
 }
 
@@ -101,7 +117,37 @@ pub fn convert_from(
     to: Format,
     options: &Options,
 ) -> Result<Conversion, Error> {
-    let (mut book, mut warnings) = read_as(data, named)?;
+    let mut out = Vec::new();
+    let Finished { sidecars, warnings } = run(Input::memory(data), named, to, options, &mut out)?;
+    Ok(Conversion { data: out, sidecars, warnings })
+}
+
+/// Converts an open file and writes the new book as it is made, which takes
+/// far less memory than [`convert`] for a book with many pictures: they go from
+/// one file to the other without being held.
+///
+/// When this fails, what was written so far is not a book.
+pub fn convert_file(
+    file: std::fs::File,
+    named: Option<Format>,
+    to: Format,
+    options: &Options,
+    out: &mut dyn std::io::Write,
+) -> Result<Finished, Error> {
+    let input = Input::file(file).map_err(|_| Error::Damaged("the file cannot be read"))?;
+    run(input, named, to, options, out)
+}
+
+fn run(
+    input: Input,
+    named: Option<Format>,
+    to: Format,
+    options: &Options,
+    out: &mut dyn std::io::Write,
+) -> Result<Finished, Error> {
+    let (mut book, mut warnings) = read_input(&input, named)?;
+    // What was read whole is not needed any more; pieces are read as they go.
+    let input = input.close();
     if book.metadata.title.is_empty() {
         book.metadata.title = options.title.clone().unwrap_or_default();
     }
@@ -142,7 +188,10 @@ pub fn convert_from(
             warnings.push(Warning::Polished { what: "bytes saved in pictures".into(), count: saved });
         }
     }
-    let mut conversion = write(&book, to, options)?;
-    warnings.append(&mut conversion.warnings);
-    Ok(Conversion { warnings, ..conversion })
+    let mut finished = format::write(to, &book, options, out)?;
+    if input.failed() {
+        return Err(Error::Damaged("the file could not be read to the end"));
+    }
+    warnings.append(&mut finished.warnings);
+    Ok(Finished { warnings, ..finished })
 }

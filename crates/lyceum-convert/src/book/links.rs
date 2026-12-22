@@ -260,7 +260,7 @@ impl Book {
 
         for (resource, css) in self.resources.iter_mut().zip(sheets) {
             if let Some(css) = css {
-                resource.data = css.into_bytes();
+                resource.data = css.into();
             }
         }
         for (chapter, fixed) in self.chapters.iter_mut().zip(styles) {
@@ -397,7 +397,7 @@ fn repair_sheet(resource: &Resource, index: &Index) -> Option<String> {
     if !resource.is_stylesheet() {
         return None;
     }
-    let css = String::from_utf8_lossy(&resource.data);
+    let css = resource.data.text();
     let mut editor = Repair { index, path: &resource.path, broken: false };
     let fixed = css::edit(&css, &mut editor);
     editor.broken.then_some(fixed)

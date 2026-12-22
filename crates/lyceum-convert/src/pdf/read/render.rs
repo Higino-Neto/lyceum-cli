@@ -2,6 +2,7 @@
 //! of a page drawn anew.
 use super::extract::{settings, Area};
 use crate::images;
+use crate::util::gate::Gate;
 use hayro::hayro_interpret::font::GlyphRun;
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::{
@@ -24,8 +25,16 @@ pub struct Picture {
     pub media_type: &'static str,
 }
 
-/// Draws parts of a page, `scale` pixels to a point.
-pub fn areas<'a>(page: &'a Page<'a>, areas: &[Area], scale: f32) -> Vec<Option<DynamicImage>> {
+/// For pictures being drawn or unpacked by all threads: a page takes some 20 MB.
+static GATE: Gate = Gate::new(96 << 20);
+
+/// Draws parts of a page, `scale` pixels to a point, and gives each to `finish`.
+pub fn areas<'a, T>(
+    page: &'a Page<'a>,
+    areas: &[Area],
+    scale: f32,
+    finish: impl Fn(DynamicImage) -> T,
+) -> Vec<Option<T>> {
     let Some(all) = areas.iter().copied().reduce(|a, b| a.union(&b)) else { return Vec::new() };
     let all = all.grow(1.0);
     let scale = scale.min(MAX_SIDE / all.width().max(all.height()).max(1.0));
@@ -33,34 +42,58 @@ pub fn areas<'a>(page: &'a Page<'a>, areas: &[Area], scale: f32) -> Vec<Option<D
     if !(1.0..=16000.0).contains(&width) || !(1.0..=16000.0).contains(&height) {
         return areas.iter().map(|_| None).collect();
     }
-    let mut context = RenderContext::new(width as u16, height as u16);
-    let transform = Affine::scale(scale as f64)
-        * Affine::translate((-all.x0 as f64, -all.y0 as f64))
-        * page.initial_transform(true).to_kurbo();
-    render_into(page, &RenderCache::new(), &settings(), &RenderSettings::default(), &mut context, transform);
-    context.flush();
-    let mut pixmap = Pixmap::new(context.width(), context.height());
-    let clear = RasterizerSettings { target_init: TargetInit::Clear(WHITE), ..Default::default() };
-    context.render_with(&mut pixmap, &mut Resources::default(), clear);
-    let (width, height) = (pixmap.width() as u32, pixmap.height() as u32);
-    let Some(whole) = RgbaImage::from_raw(width, height, pixmap.data_as_u8_slice().to_vec()) else {
-        return areas.iter().map(|_| None).collect();
-    };
-    let cut = |area: &Area| {
-        let x = ((area.x0 - all.x0) * scale).max(0.0) as u32;
-        let y = ((area.y0 - all.y0) * scale).max(0.0) as u32;
-        let w = ((area.width() * scale).ceil() as u32).min(width.saturating_sub(x));
-        let h = ((area.height() * scale).ceil() as u32).min(height.saturating_sub(y));
-        (w > 0 && h > 0)
-            .then(|| DynamicImage::ImageRgba8(image::imageops::crop_imm(&whole, x, y, w, h).to_image()))
-    };
-    areas.iter().map(cut).collect()
+    let bytes = width as usize * height as usize * 6;
+    GATE.pass(bytes, || {
+        let mut context = RenderContext::new(width as u16, height as u16);
+        let transform = Affine::scale(scale as f64)
+            * Affine::translate((-all.x0 as f64, -all.y0 as f64))
+            * page.initial_transform(true).to_kurbo();
+        render_into(
+            page,
+            &RenderCache::new(),
+            &settings(),
+            &RenderSettings::default(),
+            &mut context,
+            transform,
+        );
+        context.flush();
+        let mut pixmap = Pixmap::new(context.width(), context.height());
+        let clear = RasterizerSettings { target_init: TargetInit::Clear(WHITE), ..Default::default() };
+        context.render_with(&mut pixmap, &mut Resources::default(), clear);
+        let (width, height) = (pixmap.width() as u32, pixmap.height() as u32);
+        let whole = pixmap.data_as_u8_slice();
+        let cut = |area: &Area| {
+            let x = ((area.x0 - all.x0) * scale).max(0.0) as u32;
+            let y = ((area.y0 - all.y0) * scale).max(0.0) as u32;
+            let w = ((area.width() * scale).ceil() as u32).min(width.saturating_sub(x));
+            let h = ((area.height() * scale).ceil() as u32).min(height.saturating_sub(y));
+            if w == 0 || h == 0 {
+                return None;
+            }
+            let mut part = Vec::with_capacity(w as usize * h as usize * 4);
+            for row in y as usize..(y + h) as usize {
+                let start = (row * width as usize + x as usize) * 4;
+                part.extend_from_slice(whole.get(start..start + w as usize * 4)?);
+            }
+            RgbaImage::from_raw(w, h, part).map(DynamicImage::ImageRgba8).map(&finish)
+        };
+        areas.iter().map(cut).collect()
+    })
 }
 
 /// The smallest file that keeps a drawing sharp or a photo good.
 pub fn encode(picture: DynamicImage) -> Option<Picture> {
     let picture = match picture {
         DynamicImage::ImageLuma8(gray) => return encode_gray(gray),
+        DynamicImage::ImageRgb8(rgb) => {
+            let gray = rgb.pixels().all(|p| p.0[0].abs_diff(p.0[1]) < 3 && p.0[1].abs_diff(p.0[2]) < 3);
+            let picture = DynamicImage::ImageRgb8(rgb);
+            if gray {
+                return encode_gray(picture.into_luma8());
+            }
+            let png = images::png(&picture).ok()?;
+            return smaller(png, picture, false);
+        }
         other => other,
     };
     let rgba = picture.into_rgba8();
@@ -192,26 +225,29 @@ fn copy(image: &Image) -> Option<Picture> {
 
 fn decode(image: &Image) -> Option<Picture> {
     let Image::Raster(raster) = image else { return None };
+    let bytes = raster.width() as usize * raster.height() as usize * 6;
     let mut out = None;
-    raster.with_rgba(
-        |color, alpha| {
-            let (w, h) = (color.width(), color.height());
-            let base = match color {
-                ImageData::Rgb(d) => RgbImage::from_raw(w, h, d.data).map(DynamicImage::ImageRgb8),
-                ImageData::Luma(d) => GrayImage::from_raw(w, h, d.data).map(DynamicImage::ImageLuma8),
-            };
-            let Some(base) = base else { return };
-            out = match alpha.filter(|a| a.width == w && a.height == h) {
-                Some(alpha) => {
-                    let mut rgba = base.into_rgba8();
-                    rgba.pixels_mut().zip(alpha.data).for_each(|(p, a)| p.0[3] = a);
-                    encode(DynamicImage::ImageRgba8(rgba))
-                }
-                None => encode(base),
-            };
-        },
-        Some((2400, 2400)),
-    );
+    GATE.pass(bytes, || {
+        raster.with_rgba(
+            |color, alpha| {
+                let (w, h) = (color.width(), color.height());
+                let base = match color {
+                    ImageData::Rgb(d) => RgbImage::from_raw(w, h, d.data).map(DynamicImage::ImageRgb8),
+                    ImageData::Luma(d) => GrayImage::from_raw(w, h, d.data).map(DynamicImage::ImageLuma8),
+                };
+                let Some(base) = base else { return };
+                out = match alpha.filter(|a| a.width == w && a.height == h) {
+                    Some(alpha) => {
+                        let mut rgba = base.into_rgba8();
+                        rgba.pixels_mut().zip(alpha.data).for_each(|(p, a)| p.0[3] = a);
+                        encode(DynamicImage::ImageRgba8(rgba))
+                    }
+                    None => encode(base),
+                };
+            },
+            Some((2400, 2400)),
+        )
+    });
     out
 }
 

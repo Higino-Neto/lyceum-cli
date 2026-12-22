@@ -19,6 +19,13 @@ lto = "thin"
 codegen-units = 4
 strip = true
 
+# For working on it: nearly as fast as a release, and built again in seconds.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
 # WebAssembly is built less often and shipped: the whole program linked at once
 # makes it about an eighth smaller.
 [profile.wasm]

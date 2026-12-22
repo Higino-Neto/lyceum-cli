@@ -3,6 +3,7 @@
 //! the heading styles, lists real numbering, notes become footnotes, and
 //! links inside the book point at bookmarks.
 use super::parts;
+use crate::book::Blob;
 use crate::book::{Book, Document, Node};
 use crate::error::Error;
 use crate::images::{self, Limits};
@@ -842,15 +843,15 @@ impl<'b> Writer<'b> {
             let made = book.resources.iter().find(|r| r.path == target).and_then(|resource| {
                 let lookup = |href: &str| {
                     let wanted = path::resolve(&resource.path, href).0;
-                    book.resources.iter().find(|r| r.path == wanted).map(|r| r.data.as_slice())
+                    book.resources.iter().find(|r| r.path == wanted).map(|r| r.data.bytes())
                 };
-                let (data, kind) =
-                    match images::prepare(&resource.data, &resource.media_type, &PICTURES, &lookup) {
-                        Ok(Some((data, kind))) => (data, kind.to_owned()),
-                        Ok(None) => (resource.data.clone(), resource.media_type.clone()),
-                        Err(_) => return None,
-                    };
-                let (width, height) = images::dimensions(&data, &kind)?;
+                let bytes = resource.data.bytes();
+                let (data, kind) = match images::prepare(&bytes, &resource.media_type, &PICTURES, &lookup) {
+                    Ok(Some((data, kind))) => (Blob::from(data), kind.to_owned()),
+                    Ok(None) => (resource.data.clone(), resource.media_type.clone()),
+                    Err(_) => return None,
+                };
+                let (width, height) = images::dimensions(&data.bytes(), &kind)?;
                 let extension = match kind.as_str() {
                     "image/jpeg" => "jpeg",
                     "image/gif" => "gif",
@@ -1149,7 +1150,7 @@ fn contents_title(language: &str) -> &'static str {
     }
 }
 
-pub(crate) fn write(book: &Book, timestamp: u64) -> Result<Vec<u8>, Error> {
+pub(crate) fn write(book: &Book, timestamp: u64, out: &mut dyn std::io::Write) -> Result<(), Error> {
     let sheets = Sheets::new(book, (TEXT_WIDTH, TEXT_HEIGHT));
     let styled: Vec<Styled> = book.chapters.par_iter().map(|c| sheets.apply(c)).collect();
     let chapters: FxHashMap<&str, usize> =
@@ -1341,7 +1342,7 @@ pub(crate) fn write(book: &Book, timestamp: u64) -> Result<Vec<u8>, Error> {
         Packed::deflated("word/_rels/document.xml.rels", parts::document_rels(&writer.rels).into_bytes()),
     ];
     files.append(&mut writer.files);
-    zip(&files)
+    zip(&files, out)
 }
 
 /// A table of contents as Word makes one: a field it can bring up to date,

@@ -432,7 +432,7 @@ impl<'b> Writer<'b> {
             path::resolve(&self.chapter_path, source).0
         };
         let resource = self.book.resources.iter().find(|r| r.path == target)?;
-        Some(format!("data:{};base64,{}", resource.media_type, base64::encode(&resource.data)))
+        Some(format!("data:{};base64,{}", resource.media_type, base64::encode(&resource.data.bytes())))
     }
 }
 

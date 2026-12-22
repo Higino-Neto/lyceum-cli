@@ -15,7 +15,7 @@ impl Pictures {
             if !r.is_image() {
                 return None;
             }
-            let (width, height) = images::dimensions(&r.data, &r.media_type)?;
+            let (width, height) = images::dimensions(&r.data.bytes(), &r.media_type)?;
             Some((r.path.clone(), (width * 0.75, height * 0.75)))
         };
         Pictures { files: book.resources.par_iter().filter_map(read).collect() }

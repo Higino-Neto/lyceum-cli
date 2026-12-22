@@ -184,7 +184,11 @@ impl Reading {
                     if i % 2 == 1 { "italic" } else { "normal" },
                     if i >= 2 { "bold" } else { "normal" },
                 ));
-                book.resources.push(Resource { path, media_type: "font/ttf".into(), data: file.to_vec() });
+                book.resources.push(Resource {
+                    path,
+                    media_type: "font/ttf".into(),
+                    data: file.to_vec().into(),
+                });
             }
         }
         // An empty style in every chapter, filled again for each look.
@@ -209,7 +213,7 @@ impl Reading {
         match &mut self.pages {
             Some(pages) if pages.look.is_set_like(&look) => pages.look = look.clone(),
             _ => {
-                self.book.resources[self.style].data = look.rules(&self.faces).into_bytes();
+                self.book.resources[self.style].data = look.rules(&self.faces).into();
                 let setting = Setting::justified(&self.book, &sheet, &[], look.justify);
                 let mut sheets = setting.sheets(&self.book, &sheet);
                 frame(&mut sheets, &sheet);
@@ -221,7 +225,7 @@ impl Reading {
         let options = Options { paper: sheet, ..Options::default() };
         let color = |c: Rgb| Color(c[0], c[1], c[2], 255);
         let tint = Tint { paper: color(look.paper), ink: color(look.ink) };
-        Ok(pdf::paint(&self.book, &options, &pages.setting, &pages.sheets, Some(tint))?.data)
+        Ok(pdf::paint(&self.book, &options, &pages.setting, pdf::Set::Kept(&pages.sheets), Some(tint))?.data)
     }
 
     pub fn page_count(&self) -> usize {

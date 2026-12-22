@@ -107,7 +107,11 @@ impl Book {
         for ((chapter, index, block, alt), picture) in found.into_iter().zip(pictures) {
             let Some((png, w, h)) = picture else { continue };
             let path = self.free_path("images/formula", "png");
-            self.resources.push(Resource { path: path.clone(), media_type: "image/png".into(), data: png });
+            self.resources.push(Resource {
+                path: path.clone(),
+                media_type: "image/png".into(),
+                data: png.into(),
+            });
             let em = SCALE * TEXT_SIZE;
             by_chapter[chapter]
                 .insert(index, Drawn { path, width: w as f32 / em, height: h as f32 / em, block, alt });

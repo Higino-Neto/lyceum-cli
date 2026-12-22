@@ -8,7 +8,7 @@ use crate::images;
 use crate::markup::parse_xml;
 use crate::report::Warning;
 use crate::util::text::collapse;
-use crate::util::{encoding, media, zip::Archive};
+use crate::util::{encoding, input::Input, media, zip::Archive};
 use std::cmp::Ordering;
 
 const STYLE_PATH: &str = "styles/comic.css";
@@ -68,8 +68,8 @@ fn natural(a: &str, b: &str) -> Ordering {
     }
 }
 
-pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let archive = Archive::open(data)?;
+pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let archive = Archive::open(input)?;
     let mut names: Vec<String> = archive.names().filter(|n| is_picture(n)).map(str::to_owned).collect();
     if names.is_empty() {
         return Err(Error::Damaged("the archive holds no pictures"));
@@ -86,15 +86,15 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
     builder.resource(STYLE_PATH, STYLE.as_bytes().to_vec());
     let mut pages = Vec::new();
     for name in &names {
-        let Some(file) = archive.read(name) else {
+        let Some(file) = archive.leave(name) else {
             warnings.push(Warning::DamagedFile { path: name.clone() });
             continue;
         };
         if file.damaged {
             warnings.push(Warning::DamagedFile { path: name.clone() });
         }
-        let Some(kind) = media::sniff(&file.data).filter(|k| k.starts_with("image/")) else { continue };
-        let Some((width, height)) = images::dimensions(&file.data, kind) else {
+        let Some(kind) = media::sniff(&file.head).filter(|k| k.starts_with("image/")) else { continue };
+        let Some((width, height)) = images::dimensions(&file.data.bytes(), kind) else {
             warnings.push(Warning::DamagedFile { path: name.clone() });
             continue;
         };

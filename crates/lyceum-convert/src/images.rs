@@ -16,7 +16,7 @@ pub(crate) struct Limits {
 }
 
 /// Finds another file of the book, for drawings that use pictures.
-pub(crate) type Lookup<'a> = dyn Fn(&str) -> Option<&'a [u8]> + Send + Sync + 'a;
+pub(crate) type Lookup<'a> = dyn Fn(&str) -> Option<std::borrow::Cow<'a, [u8]>> + Send + Sync + 'a;
 
 #[derive(Debug)]
 pub(crate) struct Unreadable;

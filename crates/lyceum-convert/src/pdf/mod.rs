@@ -5,4 +5,4 @@ mod write;
 
 pub(crate) use read::{drawn_pages, read};
 pub(crate) use tint::Tint;
-pub(crate) use write::{paint, write};
+pub(crate) use write::{paint, write, Set};

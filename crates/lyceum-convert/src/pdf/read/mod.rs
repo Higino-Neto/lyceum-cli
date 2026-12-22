@@ -22,6 +22,7 @@ use crate::book::{Book, Chapter, PageMark, Resource, Style, TocEntry};
 use crate::error::Error;
 use crate::markup::parse_content;
 use crate::report::Warning;
+use crate::util::input::Input;
 use crate::util::text::push_text;
 use blocks::{Block, Content, Habits};
 use document::{Directory, Place, Target};
@@ -38,8 +39,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 /// Pages one worker takes at a time; they share fonts.
 const CHUNK: usize = 16;
 
-pub fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let pdf = Pdf::new(data.to_vec()).map_err(|e| match e {
+pub fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let pdf = Pdf::new(input.keep()).map_err(|e| match e {
         LoadPdfError::Decryption(_) => Error::Protected,
         LoadPdfError::Invalid => Error::Damaged("this PDF cannot be opened"),
     })?;
@@ -120,7 +121,7 @@ pub fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
     book.resources.push(Resource {
         path: "styles/book.css".into(),
         media_type: "text/css".into(),
-        data: html::style(&habits).into_bytes(),
+        data: html::style(&habits).into(),
     });
     let mut next_page = 0;
     for (i, (body, marks)) in written.into_iter().enumerate() {
@@ -186,6 +187,7 @@ fn extract_pages(pdf: &Pdf, targets: &[Vec<Target>], warnings: &mut Vec<Warning>
                 let (width, height) = page.render_dimensions();
                 return (Page { width, height, ..Page::default() }, true);
             };
+            content.glyphs.shrink_to_fit();
             if !targets[number].is_empty() {
                 mark_links(&mut content, &directory.links(page));
             }
@@ -248,9 +250,11 @@ fn parse(mut pages: Vec<Page>, scans: &[bool], pictured: &[bool]) -> Parsed {
         .map(|(p, skip)| if *skip { Vec::new() } else { lines::lines(p) })
         .collect();
     let habits = {
-        let mut seen = lines.clone();
-        seen.iter_mut().for_each(|l| blocks::mirror(l));
-        Habits::of(&seen)
+        // A mirror undoes itself.
+        lines.iter_mut().for_each(|l| blocks::mirror(l));
+        let habits = Habits::of(&lines);
+        lines.iter_mut().for_each(|l| blocks::mirror(l));
+        habits
     };
 
     // What is not text leaves the page first; its letters would confuse the rest.
@@ -260,7 +264,9 @@ fn parse(mut pages: Vec<Page>, scans: &[bool], pictured: &[bool]) -> Parsed {
         .enumerate()
         .map(|(i, (page, lines))| {
             if pictured[i] {
-                return vec![whole_page(page, i)];
+                let whole = vec![whole_page(page, i)];
+                page.glyphs = Vec::new();
+                return whole;
             }
             let before = page.glyphs.len();
             let mut found = Vec::new();
@@ -285,6 +291,8 @@ fn parse(mut pages: Vec<Page>, scans: &[bool], pictured: &[bool]) -> Parsed {
             if page.glyphs.len() != before {
                 *lines = lines::lines(page);
             }
+            // Of the page, only its lines and strokes are needed from here on.
+            page.glyphs = Vec::new();
             found
         })
         .collect();
@@ -592,8 +600,8 @@ fn draw(pdf: &Pdf, blocks: &[Block], warnings: &mut Vec<Warning>) -> Images {
         let area = Area::new(0.0, 0.0, width, height);
         let own = drawn.iter().position(|d| d.0 == key(0, &area) && d.1.is_some());
         let work = || {
-            let picture = render::areas(page, &[area], (COVER_HEIGHT / height).min(4.0)).pop()??;
-            let data = crate::images::jpeg(&picture, 85).ok()?;
+            let jpeg = |picture| crate::images::jpeg(&picture, 85).ok();
+            let data = render::areas(page, &[area], (COVER_HEIGHT / height).min(4.0), jpeg).pop()???;
             Some(render::Picture { data, media_type: "image/jpeg" })
         };
         match own {
@@ -632,7 +640,7 @@ fn draw(pdf: &Pdf, blocks: &[Block], warnings: &mut Vec<Warning>) -> Images {
             images.files.push(Resource {
                 path: path.clone(),
                 media_type: picture.media_type.into(),
-                data: picture.data,
+                data: picture.data.into(),
             });
             path
         });
@@ -675,8 +683,8 @@ fn draw_page<'a>(
             areas.append(&mut redraw);
         }
         let scale = if formulas { FORMULA_SCALE } else { FIGURE_SCALE };
-        let pictures = render::areas(page, &areas, scale);
-        out.extend(areas.iter().zip(pictures).map(|(a, p)| (key(number, a), p.and_then(render::encode))));
+        let pictures = render::areas(page, &areas, scale, render::encode);
+        out.extend(areas.iter().zip(pictures).map(|(a, p)| (key(number, a), p.flatten())));
     }
     out
 }
@@ -690,8 +698,7 @@ pub(crate) fn drawn_pages(data: Vec<u8>, scale: f32) -> Vec<Option<image::RgbaIm
         .map(|page| {
             let (width, height) = page.render_dimensions();
             let whole = extract::Area { x0: 0.0, y0: 0.0, x1: width, y1: height };
-            let drawn = render::areas(page, &[whole], scale).pop()??.into_rgba8();
-            ink(&drawn)
+            render::areas(page, &[whole], scale, |drawn| ink(&drawn.into_rgba8())).pop()??
         })
         .collect()
 }

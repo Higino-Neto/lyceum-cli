@@ -47,7 +47,7 @@ impl Links<'_> {
         let resource = self.book.resources.iter().find(|r| r.path == target)?;
         Some(match self.packing {
             Packing::Single => {
-                format!("data:{};base64,{}", resource.media_type, base64::encode(&resource.data))
+                format!("data:{};base64,{}", resource.media_type, base64::encode(&resource.data.bytes()))
             }
             Packing::Zipped => path::encode(target),
         })
@@ -94,7 +94,12 @@ fn sheet(css: &str, from: &str, links: &Links) -> String {
     out
 }
 
-pub(crate) fn write(book: &Book, packing: Packing, timestamp: u64) -> Result<Vec<u8>, Error> {
+pub(crate) fn write(
+    book: &Book,
+    packing: Packing,
+    timestamp: u64,
+    sink: &mut dyn std::io::Write,
+) -> Result<(), Error> {
     let sections: FxHashMap<&str, usize> =
         book.chapters.iter().enumerate().map(|(i, c)| (c.path.as_str(), i)).collect();
     let metadata = &book.metadata;
@@ -128,7 +133,7 @@ pub(crate) fn write(book: &Book, packing: Packing, timestamp: u64) -> Result<Vec
             match style {
                 Style::File(file) => {
                     if let Some(resource) = book.resources.iter().find(|r| &r.path == file) {
-                        css.push_str(&sheet(&String::from_utf8_lossy(&resource.data), file, &page_links));
+                        css.push_str(&sheet(&resource.data.text(), file, &page_links));
                         css.push('\n');
                     }
                 }
@@ -204,7 +209,7 @@ pub(crate) fn write(book: &Book, packing: Packing, timestamp: u64) -> Result<Vec
     out.raw("</body>\n</html>\n");
 
     match packing {
-        Packing::Single => Ok(out.bytes),
+        Packing::Single => sink.write_all(&out.bytes).map_err(Error::output),
         Packing::Zipped => {
             let mut files = vec![
                 Packed::deflated("index.html", out.bytes),
@@ -216,7 +221,7 @@ pub(crate) fn write(book: &Book, packing: Packing, timestamp: u64) -> Result<Vec
                     files.push(Packed::stored(resource.path.clone(), resource.data.clone()));
                 }
             }
-            zip(&files)
+            zip(&files, sink)
         }
     }
 }

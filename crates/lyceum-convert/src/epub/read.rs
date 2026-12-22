@@ -6,13 +6,13 @@ use crate::book::{Book, Chapter, Node, PageMark, Resource, Style};
 use crate::error::Error;
 use crate::markup::{parse_content, parse_xml, Content, RawStyle};
 use crate::report::Warning;
-use crate::util::{encoding, media, path, text, zip::Archive, zip::Unpacked};
+use crate::util::{encoding, input::Input, media, path, text, zip::Archive, zip::Left};
 use memchr::memmem;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
-pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Error> {
-    let archive = Archive::open(data)?;
+pub(crate) fn read(input: &Input, warnings: &mut Vec<Warning>) -> Result<Book, Error> {
+    let archive = Archive::open(input)?;
     let obfuscated = fonts::obfuscated(&archive)?;
     let found = package_path(&archive)?;
     let (package_path, opf) = match archive.read(&found) {
@@ -56,8 +56,10 @@ pub(crate) fn read(data: &[u8], warnings: &mut Vec<Warning>) -> Result<Book, Err
     let mut resources = source.resources(&chapters);
     for resource in &mut resources {
         if let Some(&scheme) = obfuscated.get(&resource.path.to_lowercase()) {
-            fonts::reveal(&mut resource.data, scheme, &raw_identifiers);
-            resource.media_type = media::resolve(&resource.media_type, &resource.path, &resource.data);
+            let mut data = resource.data.bytes().into_owned();
+            fonts::reveal(&mut data, scheme, &raw_identifiers);
+            resource.media_type = media::resolve(&resource.media_type, &resource.path, &data);
+            resource.data = data.into();
         }
     }
     let mut book = Book {
@@ -147,7 +149,7 @@ struct Planned {
 }
 
 struct Source<'a> {
-    archive: Archive<'a>,
+    archive: Archive,
     items: Vec<Item>,
     warnings: &'a mut Vec<Warning>,
 }
@@ -262,7 +264,7 @@ impl Source<'_> {
                 listed.push((item.path.clone(), item));
             }
         }
-        let loaded: Vec<Option<(Unpacked, String)>> =
+        let loaded: Vec<Option<(Left, String)>> =
             listed.par_iter().map(|(_, item)| self.load(item)).collect();
         let mut resources = Vec::with_capacity(listed.len());
         for ((path, _), loaded) in listed.into_iter().zip(loaded) {
@@ -273,7 +275,7 @@ impl Source<'_> {
             if file.damaged {
                 self.warnings.push(Warning::DamagedFile { path: path.clone() });
             }
-            let media_type = media::resolve(&declared, &path, &file.data);
+            let media_type = media::resolve(&declared, &path, &file.head);
             resources.push(Resource { path, media_type, data: file.data });
         }
         self.add_unlisted(chapters, &mut resources);
@@ -281,10 +283,10 @@ impl Source<'_> {
     }
 
     /// The file of an item, or the one it names as its replacement.
-    fn load(&self, item: &Item) -> Option<(Unpacked, String)> {
+    fn load(&self, item: &Item) -> Option<(Left, String)> {
         let mut current = item;
         for _ in 0..8 {
-            if let Some(file) = self.archive.read(&current.path) {
+            if let Some(file) = self.archive.leave(&current.path) {
                 return Some((file, current.media_type.clone()));
             }
             current = &self.items[current.fallback?];
@@ -310,9 +312,9 @@ impl Source<'_> {
                     || c.styles
                         .iter()
                         .any(|s| matches!(s, Style::File(s) | Style::Embedded(s) if mentions(s.as_bytes())))
-            }) || resources.iter().any(|r| r.is_stylesheet() && mentions(&r.data));
-            if let Some(file) = self.archive.read(path).filter(|_| used) {
-                let media_type = media::resolve("", path, &file.data);
+            }) || resources.iter().any(|r| r.is_stylesheet() && mentions(&r.data.bytes()));
+            if let Some(file) = self.archive.leave(path).filter(|_| used) {
+                let media_type = media::resolve("", path, &file.head);
                 resources.push(Resource { path: path.to_owned(), media_type, data: file.data });
             }
         }

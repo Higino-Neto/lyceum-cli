@@ -18,16 +18,17 @@ use crate::book::{Book, Chapter};
 use crate::error::Error;
 use crate::report::Warning;
 use crate::util::text::piece_end;
-use crate::{Conversion, Options};
+use crate::{Finished, Options};
 use chapter::{Lost, Written};
 use contents::{Contents, Item};
+use header::Piece;
 use layout::{Layout, Place};
 pub(crate) use pages::usual_count;
 use palmdoc::{Compressor, RECORD};
 use rayon::prelude::*;
 use std::ops::Range;
 
-pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error> {
+pub(crate) fn write(book: &Book, options: &Options, out: &mut dyn std::io::Write) -> Result<Finished, Error> {
     let metadata = &book.metadata;
     let mut warnings = Vec::new();
     // Off the main order, yet links lead there: they go at the end.
@@ -118,18 +119,18 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     let flow_map = flow_record(&ends);
     let layout_notes = fcis(text.len() as u32);
 
-    let mut records: Vec<&[u8]> = vec![&first];
-    records.extend(text_records.iter().chain(&padding).map(Vec::as_slice));
-    records.extend([&fragments, &skeletons, &contents].into_iter().flatten().map(Vec::as_slice));
-    records.extend(resources.records.iter().map(|r| &**r));
-    records.extend([&flow_map[..], DATP, FLIS, &layout_notes, END]);
+    let mut records = vec![Piece::Bytes(&first)];
+    records.extend(text_records.iter().chain(&padding).map(|r| Piece::Bytes(r)));
+    records.extend([&fragments, &skeletons, &contents].into_iter().flatten().map(|r| Piece::Bytes(r)));
+    records.extend(resources.records.iter().map(Piece::File));
+    records.extend([&flow_map[..], DATP, FLIS, &layout_notes, END].map(Piece::Bytes));
     let (name, id) = (header::file_name(metadata), header::book_id(metadata));
-    let data = header::database(&name, id, options.timestamp, &records)?;
+    header::database(&name, id, options.timestamp, &records, out)?;
     let mut sidecars = Vec::new();
     if !pages.is_empty() {
         sidecars.push(("apnx", pages::apnx(&pages, &header::asin(metadata), &name, id)));
     }
-    Ok(Conversion { data, sidecars, warnings })
+    Ok(Finished { sidecars, warnings })
 }
 
 /// Fills in the links and gives numbers to the drawings, which it returns.

@@ -15,4 +15,5 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - run: cargo build --profile quick -p lyceum-cli --locked && scripts/memory.sh target/quick/lyceum-cli
       - run: cargo build -p lyceum-wasm --target wasm32-unknown-unknown --locked

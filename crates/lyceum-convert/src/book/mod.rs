@@ -25,6 +25,7 @@ mod split;
 mod start;
 mod typography;
 
+pub use crate::util::input::Blob;
 pub use appearance::{Appearance, Paragraphs};
 pub(crate) use dom::{Attribute, Span};
 pub use dom::{Document, Element, Namespace, Node, Text};
@@ -76,7 +77,7 @@ pub enum Style {
 pub struct Resource {
     pub path: String,
     pub media_type: String,
-    pub data: Vec<u8>,
+    pub data: Blob,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

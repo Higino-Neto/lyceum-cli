@@ -74,9 +74,10 @@ impl Builder {
     }
 
     /// Adds a file; its type comes from its bytes, else from its name.
-    pub fn resource(&mut self, path: &str, data: Vec<u8>) {
+    pub fn resource(&mut self, path: &str, data: impl Into<super::Blob>) {
         let declared = media::by_extension(path).unwrap_or("application/octet-stream");
-        let media_type = media::resolve(declared, path, &data);
+        let data = data.into();
+        let media_type = media::resolve(declared, path, &data.bytes());
         self.book.resources.push(Resource { path: path.into(), media_type, data });
     }
 

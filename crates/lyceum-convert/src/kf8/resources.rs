@@ -1,7 +1,7 @@
 //! Pictures and fonts as records a Kindle can read.
 use super::base32;
 use super::index::put;
-use crate::book::{Book, Resource};
+use crate::book::{Blob, Book, Resource};
 use crate::images::{self, Limits};
 use crate::report::Warning;
 use crate::util::path;
@@ -30,8 +30,8 @@ impl Embeds {
 }
 
 #[derive(Default)]
-pub(super) struct Records<'a> {
-    pub records: Vec<Cow<'a, [u8]>>,
+pub(super) struct Records {
+    pub records: Vec<Blob>,
     pub embeds: Embeds,
     /// Positions in `records`.
     pub cover: Option<usize>,
@@ -39,14 +39,14 @@ pub(super) struct Records<'a> {
     pub has_fonts: bool,
 }
 
-enum Outcome<'a> {
-    Ready(Cow<'a, [u8]>, &'static str),
+enum Outcome {
+    Ready(Blob, &'static str),
     Unreadable,
     /// Not a picture or a font.
     Other,
 }
 
-pub(super) fn collect<'a>(book: &'a Book, warnings: &mut Vec<Warning>) -> Records<'a> {
+pub(super) fn collect(book: &Book, warnings: &mut Vec<Warning>) -> Records {
     let by_path: FxHashMap<&str, &Resource> = book.resources.iter().map(|r| (r.path.as_str(), r)).collect();
     let ready: Vec<Outcome> = book.resources.par_iter().map(|r| prepare(r, &by_path)).collect();
     let mut out = Records::default();
@@ -74,7 +74,8 @@ pub(super) fn collect<'a>(book: &'a Book, warnings: &mut Vec<Warning>) -> Record
     if lost_fonts > 0 {
         warnings.push(Warning::Removed { what: "fonts a Kindle cannot read".into(), count: lost_fonts });
     }
-    let small = out.cover.and_then(|i| images::thumbnail(&out.records[i], THUMBNAIL.0, THUMBNAIL.1).ok());
+    let small =
+        out.cover.and_then(|i| images::thumbnail(&out.records[i].bytes(), THUMBNAIL.0, THUMBNAIL.1).ok());
     if let Some(small) = small {
         out.thumbnail = Some(out.records.len());
         out.records.push(small.into());
@@ -82,9 +83,9 @@ pub(super) fn collect<'a>(book: &'a Book, warnings: &mut Vec<Warning>) -> Record
     out
 }
 
-fn prepare<'a>(resource: &'a Resource, by_path: &FxHashMap<&str, &'a Resource>) -> Outcome<'a> {
+fn prepare(resource: &Resource, by_path: &FxHashMap<&str, &Resource>) -> Outcome {
     if resource.is_font() {
-        return match font(&resource.data) {
+        return match font(&resource.data.bytes()) {
             Some((data, kind)) => Outcome::Ready(font_record(&data).into(), kind),
             None => Outcome::Unreadable,
         };
@@ -93,12 +94,12 @@ fn prepare<'a>(resource: &'a Resource, by_path: &FxHashMap<&str, &'a Resource>) 
         return Outcome::Other;
     }
     let lookup =
-        |href: &str| by_path.get(path::resolve(&resource.path, href).0.as_str()).map(|r| r.data.as_slice());
-    match images::prepare(&resource.data, &resource.media_type, &LIMITS, &lookup) {
+        |href: &str| by_path.get(path::resolve(&resource.path, href).0.as_str()).map(|r| r.data.bytes());
+    match images::prepare(&resource.data.bytes(), &resource.media_type, &LIMITS, &lookup) {
         Ok(Some((data, kind))) => Outcome::Ready(data.into(), kind),
         Ok(None) => {
             let kind = LIMITS.formats.iter().find(|f| **f == resource.media_type);
-            Outcome::Ready(Cow::Borrowed(&resource.data), kind.unwrap_or(&"image/jpeg"))
+            Outcome::Ready(resource.data.clone(), kind.unwrap_or(&"image/jpeg"))
         }
         Err(images::Unreadable) => Outcome::Unreadable,
     }
