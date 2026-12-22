@@ -32,6 +32,7 @@ mod mobi;
 mod odt;
 mod options;
 mod pdf;
+pub mod reading;
 mod report;
 mod rtf;
 mod text;
@@ -71,7 +72,13 @@ pub fn write(book: &Book, format: Format, options: &Options) -> Result<Conversio
 pub fn read_as(data: &[u8], named: Option<Format>) -> Result<(Book, Vec<Warning>), Error> {
     let detected = Format::detect(data);
     let textual = |f: Format| matches!(f, Format::Html | Format::Txt | Format::Markdown);
+    let plain = |f: Format| matches!(f, Format::Txt | Format::Markdown);
     let format = match (named, detected) {
+        // Any scrap of text passes for plain text, and what is left of a broken
+        // download must not become a book.
+        (Some(named), Some(detected)) if plain(detected) && !textual(named) && !named.is_markup() => {
+            return Err(Error::Damaged("what is inside is not the format its name says"))
+        }
         (Some(named), Some(detected)) if named.can_read() && textual(named) && textual(detected) => named,
         (_, Some(detected)) => detected,
         (Some(named), None) if named.can_read() => named,

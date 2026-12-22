@@ -199,7 +199,7 @@ impl<'a> Flow<'_, 'a> {
                 table.captions.iter().map(|c| flow.extremes(c, width).1).fold(total * scale, f32::max);
             let wide =
                 wanted.min(if total * scale < 0.5 * width { 0.7 * width } else { total * scale }).min(width);
-            let from = (at + (total * scale - wide) / 2.0).clamp(x, x + width - wide);
+            let from = (at + (total * scale - wide) / 2.0).min(x + width - wide).max(x);
             table.captions.iter().for_each(|c| flow.block(c, from, wide));
         };
         if !below {

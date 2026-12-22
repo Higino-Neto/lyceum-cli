@@ -68,6 +68,8 @@ pub(crate) struct Sheet {
     pub scale: f32,
     /// A picture that takes the page whole, with the size of that page.
     pub bleed: Option<(Source, Arc<str>, (f32, f32))>,
+    /// The page to centre that picture on, when it is not to be the page itself.
+    pub frame: Option<(f32, f32)>,
     /// The words of that picture, when a program read them.
     pub behind: Vec<String>,
 }
@@ -88,12 +90,29 @@ pub(crate) struct Setting {
 
 impl Setting {
     pub fn new(book: &Book, paper: &Paper, supplied: &[Arc<Vec<u8>>]) -> Setting {
+        Setting::justified(book, paper, supplied, None)
+    }
+
+    /// With the edges of the text as the reader wants them, if they say.
+    pub fn justified(
+        book: &Book,
+        paper: &Paper,
+        supplied: &[Arc<Vec<u8>>],
+        justify: Option<bool>,
+    ) -> Setting {
         let room = (
             (paper.width - paper.margins[1] - paper.margins[3]).max(36.0),
             (paper.height - paper.margins[0] - paper.margins[2]).max(36.0),
         );
         let sheets = Sheets::new(book, room);
-        let styled: Vec<Styled> = book.chapters.par_iter().map(|c| sheets.apply(c)).collect();
+        let styles = |chapter: &Chapter| {
+            let mut styled = sheets.apply(chapter);
+            if let Some(wanted) = justify {
+                styled.justify(wanted);
+            }
+            styled
+        };
+        let styled: Vec<Styled> = book.chapters.par_iter().map(styles).collect();
         let letters = book.chapters.par_iter().zip(&styled).map(|(c, s)| letters(c, s));
         let (text, sizes, hidden) = letters.reduce(Default::default, |mut a, b| {
             a.0.extend(b.0);
@@ -166,7 +185,7 @@ impl Setting {
         let behind = if bleed.is_some() { hidden_lines(chapter, &self.styled[number]) } else { vec![] };
         let empty = galley.items.iter().all(|i| matches!(i.draw, Draw::Anchor(_) | Draw::Nothing));
         let pages = if empty { vec![] } else { pages::cut(&galley, self.room.1) };
-        Sheet { galley, pages, parts: context.parts, scale: self.scale, bleed, behind }
+        Sheet { galley, pages, parts: context.parts, scale: self.scale, bleed, frame: None, behind }
     }
 }
 

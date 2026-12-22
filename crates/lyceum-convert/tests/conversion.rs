@@ -517,3 +517,15 @@ fn a_kindle_gets_the_pages_of_the_printed_edition() {
     let marked: String = (5..9).map(mark).collect();
     assert_eq!(page_map(&rough(&page(&marked)), &options), (4, "\"(1,a,5)\"}".into()));
 }
+
+#[test]
+fn a_scrap_of_text_named_as_a_book_is_refused() {
+    let scrap = b"404 not found";
+    for named in [Format::Pdf, Format::Epub, Format::Docx, Format::Azw3, Format::Cbz] {
+        let result = convert_from(scrap, Some(named), Format::Epub, &Options::default());
+        assert!(matches!(result, Err(Error::Damaged(_))), "{named}");
+    }
+    for named in [None, Some(Format::Txt), Some(Format::Html), Some(Format::Rtf)] {
+        convert_from(scrap, named, Format::Epub, &Options::default()).unwrap();
+    }
+}

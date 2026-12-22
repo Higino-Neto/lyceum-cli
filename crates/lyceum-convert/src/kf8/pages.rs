@@ -58,7 +58,7 @@ fn plain_label(label: &str) -> &str {
 
 /// Pages a printed edition would have. Long books are set tighter than short
 /// ones: see "Pages of a printed edition" in `docs/measurements.md`.
-fn usual_count(characters: u64, language: &str) -> u64 {
+pub(crate) fn usual_count(characters: u64, language: &str) -> u64 {
     let on_a_page = match language.split('-').next().unwrap_or("") {
         "ja" | "zh" => 600.0,
         "ko" => 900.0,

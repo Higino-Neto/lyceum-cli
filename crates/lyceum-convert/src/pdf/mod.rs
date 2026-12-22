@@ -1,6 +1,8 @@
 //! PDF: fixed pages in, fixed pages out.
 mod read;
+mod tint;
 mod write;
 
 pub(crate) use read::{drawn_pages, read};
-pub(crate) use write::write;
+pub(crate) use tint::Tint;
+pub(crate) use write::{paint, write};

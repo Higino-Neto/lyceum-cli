@@ -193,7 +193,7 @@ pub(crate) fn fonts() -> Arc<usvg::fontdb::Database> {
 /// Width and height in pixels, as shown.
 pub(crate) fn dimensions(data: &[u8], media_type: &str) -> Option<(f32, f32)> {
     if media_type == "image/svg+xml" {
-        let tree = vector(data, &|_| None).ok()?;
+        let tree = vector(data, &|_| None, None).ok()?;
         return Some((tree.size().width(), tree.size().height()));
     }
     let format = image::guess_format(data).ok()?;
@@ -320,10 +320,10 @@ pub(crate) fn open(data: &[u8]) -> Result<DynamicImage, Unreadable> {
     decode(data, image::guess_format(data).map_err(|_| Unreadable)?)
 }
 
-/// Reads an SVG without opening any file for it.
-pub(crate) fn vector(data: &[u8], lookup: &Lookup) -> Result<usvg::Tree, Unreadable> {
+/// Reads an SVG without opening any file for it. `rules` go over its own colours.
+pub(crate) fn vector(data: &[u8], lookup: &Lookup, rules: Option<String>) -> Result<usvg::Tree, Unreadable> {
     let holds = |needle: &[u8]| memmem::find(data, needle).is_some();
-    let mut options = usvg::Options { dpi: 96.0, ..usvg::Options::default() };
+    let mut options = usvg::Options { dpi: 96.0, style_sheet: rules, ..usvg::Options::default() };
     if holds(b"<text") {
         options.fontdb = fonts();
     }
@@ -343,7 +343,7 @@ pub(crate) fn vector(data: &[u8], lookup: &Lookup) -> Result<usvg::Tree, Unreada
 
 fn draw(data: &[u8], max_edge: u32, lookup: &Lookup) -> Result<DynamicImage, Unreadable> {
     let holds = |needle: &[u8]| memmem::find(data, needle).is_some();
-    let tree = vector(data, lookup)?;
+    let tree = vector(data, lookup, None)?;
     let (width, height) = (tree.size().width(), tree.size().height());
     let edge = width.max(height);
     // MathJax draws 1000 units per em, whatever size it declares; 80 pixels

@@ -419,7 +419,7 @@ impl<'c, 'a> Flow<'c, 'a> {
             Some(w) => w + around + outer(LEFT) + outer(RIGHT),
             None => natural,
         };
-        let total = total.clamp(1.0, width);
+        let total = total.min(width).max(1.0);
         let left = style.float == Side::Left;
         let pending = self.margin;
         let mut top = self.y + pending.0 + pending.1;

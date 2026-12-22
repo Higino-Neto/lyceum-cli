@@ -22,6 +22,7 @@ use crate::{Conversion, Options};
 use chapter::{Lost, Written};
 use contents::{Contents, Item};
 use layout::{Layout, Place};
+pub(crate) use pages::usual_count;
 use palmdoc::{Compressor, RECORD};
 use rayon::prelude::*;
 use std::ops::Range;

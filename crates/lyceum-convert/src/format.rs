@@ -104,6 +104,11 @@ impl Format {
         Format::from_extension(lower.rsplit_once('.')?.1)
     }
 
+    /// Whether its files are text that a person could have written or cut by hand.
+    pub(crate) fn is_markup(self) -> bool {
+        matches!(self, Format::Fb2 | Format::Rtf)
+    }
+
     /// Recognises a file by its bytes; names lie.
     pub fn detect(data: &[u8]) -> Option<Format> {
         if mobi::is_palm_book(data) {

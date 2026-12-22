@@ -8,6 +8,7 @@ use crate::layout::shape::Shaper;
 use crate::layout::style::{Capitals, Color, Line, Style};
 use crate::layout::tree::{Role, Source};
 use crate::layout::{Paper, Setting, Sheet};
+use crate::pdf::tint::Tint;
 use crate::util::path;
 use crate::{Conversion, Error, Options, Warning};
 use krilla::action::{Action, LinkAction};
@@ -27,7 +28,7 @@ use krilla::tagging::{
     TagGroup, TagTree,
 };
 use krilla::text::{Font, GlyphId, KrillaGlyph, Tag as Axis};
-use krilla::Document;
+use krilla::{Document, SerializeSettings};
 use krilla_svg::{SurfaceExt, SvgSettings};
 use resvg::usvg;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -50,8 +51,21 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
     let paper = options.paper.checked();
     let setting = Setting::new(book, &paper, &options.fonts);
     let sheets = setting.sheets(book, &paper);
+    paint(book, options, &setting, &sheets, None)
+}
+
+/// Pages already set, as a file. With `tint` it is made for a screen that shows
+/// it at once: on coloured paper, and without what only a kept file needs.
+pub(crate) fn paint(
+    book: &Book,
+    options: &Options,
+    setting: &Setting,
+    sheets: &[Sheet],
+    tint: Option<Tint>,
+) -> Result<Conversion, Error> {
+    let paper = options.paper.checked();
     let mut warnings = losses(book);
-    let places = Places::new(book, &sheets, &paper);
+    let places = Places::new(book, sheets, &paper);
 
     let fonts = setting.shelf.open();
     let mut painter = Painter {
@@ -67,13 +81,22 @@ pub(crate) fn write(book: &Book, options: &Options) -> Result<Conversion, Error>
         places: &places,
         tree: Vec::new(),
         running: Running::new(book, options, &places, sheets.iter().map(Sheet::count).sum()),
+        tint,
     };
-    let mut document = Document::new();
+    let mut document = match tint {
+        None => Document::new(),
+        Some(_) => Document::new_with(SerializeSettings {
+            compress_content_streams: false,
+            enable_tagging: false,
+            xmp_metadata: false,
+            ..SerializeSettings::default()
+        }),
+    };
     let mut number = 0;
     let mut shown = 0;
-    for sheet in &sheets {
+    for sheet in sheets {
         if let Some((source, alt, size)) = &sheet.bleed {
-            painter.whole_page(&mut document, source, alt, *size, &sheet.behind)?;
+            painter.whole_page(&mut document, source, alt, (*size, sheet.frame), &sheet.behind)?;
             shown += sheet.behind.iter().flat_map(|l| l.chars()).filter(|c| c.is_alphanumeric()).count();
             number += 1;
             continue;
@@ -165,7 +188,7 @@ impl Places {
 }
 
 impl Sheet {
-    fn count(&self) -> usize {
+    pub(crate) fn count(&self) -> usize {
         if self.bleed.is_some() {
             1
         } else {
@@ -174,12 +197,12 @@ impl Sheet {
     }
 
     /// The page that holds a height of the column.
-    fn page_of(&self, y: f32) -> usize {
+    pub(crate) fn page_of(&self, y: f32) -> usize {
         self.pages.partition_point(|p| p.top <= y + 0.02).saturating_sub(1)
     }
 
     /// A height of the column as a height of its page.
-    fn place(&self, page: usize, y: f32, paper: &Paper) -> f32 {
+    pub(crate) fn place(&self, page: usize, y: f32, paper: &Paper) -> f32 {
         let page = &self.pages[page];
         paper.margins[0] + (y - page.top + page.head.map_or(0.0, |h| h.1)) * self.scale
     }
@@ -199,6 +222,7 @@ struct Painter<'a> {
     places: &'a Places,
     tree: Vec<Node>,
     running: Running,
+    tint: Option<Tint>,
 }
 
 /// The lines at the head and foot of the pages.
@@ -261,13 +285,18 @@ impl Painter<'_> {
         document: &mut Document,
         source: &Source,
         alt: &str,
-        area: (f32, f32),
+        (picture, frame): ((f32, f32), Option<(f32, f32)>),
         behind: &[String],
     ) -> Result<(), Error> {
+        let area = frame.unwrap_or(picture);
+        let scale = (area.0 / picture.0).min(area.1 / picture.1);
+        let shown = (picture.0 * scale, picture.1 * scale);
+        let corner = ((area.0 - shown.0) / 2.0, (area.1 - shown.1) / 2.0);
         let mut page = document.start_page_with(PageSettings::new(size(area.0, area.1)?));
         let mut surface = page.surface();
+        self.background(&mut surface, area);
         let id = surface.start_tagged(ContentTag::Other);
-        self.picture(&mut surface, source, (0.0, 0.0), area);
+        self.picture(&mut surface, source, corner, shown);
         surface.end_tagged();
         let words = (!behind.is_empty()).then(|| {
             let words = surface.start_tagged(ContentTag::Span(SpanTag::empty()));
@@ -336,6 +365,7 @@ impl Painter<'_> {
             *number += 1;
             let mut page = document.start_page_with(PageSettings::new(size(paper.width, paper.height)?));
             let mut surface = page.surface();
+            self.background(&mut surface, (paper.width, paper.height));
             let mut links: Vec<(Rect, &Arc<str>, u32)> = Vec::new();
             if let Some((head, room)) = sheet.pages[index].head {
                 // The head of a table that goes on.
@@ -408,6 +438,23 @@ impl Painter<'_> {
             self.tree.push(node);
         }
         Ok(())
+    }
+
+    /// Paper that is not white.
+    fn background(&self, surface: &mut Surface, area: (f32, f32)) {
+        let Some(tint) = self.tint.filter(|t| !t.is_white()) else { return };
+        let mut path = PathBuilder::new();
+        if let Some(rect) = Rect::from_ltrb(0.0, 0.0, area.0, area.1) {
+            path.push_rect(rect);
+        }
+        let Some(path) = path.finish() else { return };
+        surface.set_stroke(None);
+        surface.set_fill(Some(fill(tint.paper)));
+        surface.draw_path(&path);
+    }
+
+    fn colored(&self, color: Color) -> Color {
+        self.tint.map_or(color, |t| t.color(color))
     }
 
     /// The lines at the head and foot of a page.
@@ -487,7 +534,7 @@ impl Painter<'_> {
                 }
                 let Some(path) = path.finish() else { return };
                 surface.set_stroke(None);
-                surface.set_fill(Some(fill(*color)));
+                surface.set_fill(Some(fill(self.colored(*color))));
                 surface.draw_path(&path);
             }
             Draw::Stroke { x, width, color, line } => {
@@ -496,7 +543,7 @@ impl Painter<'_> {
                 if bottom <= top || to <= from {
                     return;
                 }
-                stroke(surface, (from, top, to, bottom), *color, *line);
+                stroke(surface, (from, top, to, bottom), self.colored(*color), *line);
             }
             Draw::Picture { x, width, source, .. } => {
                 let at = (left(*x), y(item.top));
@@ -528,9 +575,10 @@ impl Painter<'_> {
         if run.color != UNSEEN {
             self.blank += run.glyphs.iter().filter(|g| g.id == 0).count();
         }
-        surface.set_fill(Some(fill(run.color)));
+        let color = if run.color == UNSEEN { UNSEEN } else { self.colored(run.color) };
+        surface.set_fill(Some(fill(color)));
         surface.set_stroke(run.font.fake_bold.then(|| Stroke {
-            paint: rgb::Color::new(run.color.0, run.color.1, run.color.2).into(),
+            paint: rgb::Color::new(color.0, color.1, color.2).into(),
             width: 0.035 * size,
             ..Stroke::default()
         }));
@@ -588,7 +636,17 @@ impl Painter<'_> {
     fn read(&self, source: &Source) -> Option<Picture> {
         let files = &self.files;
         let lookup = |href: &str| files.get(split_reference(href)?.0).map(|d| d.as_slice());
-        let drawing = |svg: &[u8]| images::vector(svg, &lookup).ok().map(|t| Picture::Drawing(Box::new(t)));
+        let drawing = |svg: &[u8]| {
+            let tree = images::vector(svg, &lookup, None).ok()?;
+            let Some(tint) = self.tint.filter(|t| t.is_dark() && Tint::is_lost(&tree)) else {
+                return Some(Picture::Drawing(Box::new(tree)));
+            };
+            let inked = images::vector(svg, &lookup, Some(tint.ink_rules())).ok()?;
+            if tint.is_still_lost(&inked) {
+                return tint.ink_vector(&tree).map(Picture::Pixels);
+            }
+            Some(Picture::Drawing(Box::new(inked)))
+        };
         let data = match source {
             Source::Drawing(svg) => return drawing(svg.as_bytes()),
             Source::File(path) => *self.files.get(&**path)?,
@@ -608,6 +666,10 @@ impl Painter<'_> {
             Some("image/jpeg") => Image::from_jpeg(shared(), true).ok(),
             Some("image/png") => Image::from_png(shared(), true).ok(),
             _ => None,
+        };
+        let direct = match self.tint.filter(|t| t.is_dark()) {
+            Some(tint) if kind != Some("image/jpeg") => tint.ink_drawing(data).or(direct),
+            _ => direct,
         };
         let image = direct.or_else(|| {
             let pixels = images::open(data).ok()?.to_rgba8();

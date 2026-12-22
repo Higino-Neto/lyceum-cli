@@ -4,7 +4,7 @@ use super::selector::{places, Compound, Place, Pseudo, Selector};
 /// What decides between two rules, the weightiest first.
 type Rank = (bool, bool, u16, u16, u16, usize, u32);
 
-use super::{Border, Display, Line, Marker, Side, Style};
+use super::{Align, Border, Display, Line, Marker, Side, Style};
 use crate::book::{Book, Chapter, Document, Node, Style as Source};
 use crate::css::{self, Declaration, Editor};
 use crate::util::path;
@@ -58,6 +58,20 @@ pub(crate) struct Styled {
 impl Styled {
     pub fn get(&self, index: usize) -> &Arc<Style> {
         self.styles[index].as_ref().expect("only elements have a style")
+    }
+
+    /// Text with straight edges or with a ragged right one, as the reader wants
+    /// it; what is centred or set to the right stays so.
+    pub fn justify(&mut self, wanted: bool) {
+        for style in self.styles.iter_mut().flatten() {
+            let align = style.inherited.align;
+            let new = match (wanted, align) {
+                (true, Align::Start | Align::Left) => Align::Justify,
+                (false, Align::Justify) => Align::Start,
+                _ => continue,
+            };
+            Arc::make_mut(style).inherited.align = new;
+        }
     }
 
     pub fn before(&self, index: usize) -> Option<&Arc<Style>> {
