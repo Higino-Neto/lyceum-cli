@@ -124,6 +124,12 @@ impl Document {
         for index in 0..self.nodes.len() {
             match self.nodes[index] {
                 Node::Open(element) => {
+                    let group = stack.last().copied().filter(|&o| {
+                        let titles = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "script", "template"];
+                        self.element(o).is_some_and(|e| self.name(e) == "hgroup")
+                            && !titles.contains(&self.get(element.name))
+                    });
+                    lift.extend(group);
                     if element.namespace == Namespace::Html && is_block(self.get(element.name)) {
                         if let Some(style) = self.line_of_title(index, &stack, &lines) {
                             lines.push((index, style));

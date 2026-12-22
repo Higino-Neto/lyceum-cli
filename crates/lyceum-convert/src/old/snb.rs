@@ -15,8 +15,10 @@ const DAMAGED: Error = Error::Damaged("the contents of this book are damaged");
 const LARGEST: usize = 1 << 28;
 const TEXT: usize = 0x4000_0000;
 
-/// All files by name.
-fn files(data: &[u8]) -> Option<(Vec<(String, Vec<u8>)>, bool)> {
+type Files = Vec<(String, Vec<u8>)>;
+
+/// All files by name, and whether none is cut short.
+fn files(data: &[u8]) -> Option<(Files, bool)> {
     let count = u32_at(data, 20)?;
     let packed = u32_at(data, 28)?;
     let pictures_length = u32_at(data, 32)?;

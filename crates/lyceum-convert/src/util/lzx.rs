@@ -1,6 +1,8 @@
 //! LZX, the compression of Microsoft's help files and of its Reader: what
 //! fills the space between two resets of its state.
 use crate::error::Error;
+use rayon::prelude::*;
+use std::ops::Range;
 
 /// Bytes after which the packed stream starts at a word again.
 const FRAME: usize = 0x8000;
@@ -301,6 +303,55 @@ fn restore_calls(out: &mut [u8], size: i32) {
             at += 5;
         }
     }
+}
+
+/// The packed files of help or of a book of Microsoft Reader. The packer
+/// starts afresh every so often, and a table says where: each stretch is
+/// unpacked by itself. Also tells what was too damaged.
+pub fn stretches(packed: &[u8], control: &[u8], table: &[u8]) -> Option<(Vec<u8>, Vec<Range<usize>>)> {
+    const LARGEST: usize = 2 << 30;
+    let number = |data: &[u8], at: usize| {
+        Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+    };
+    if control.get(4..8) != Some(b"LZXC") {
+        return None;
+    }
+    // Later versions count in frames.
+    let unit = if number(control, 8)? >= 2 { FRAME } else { 1 };
+    let window = number(control, 16)?.saturating_mul(unit);
+    let frames = (number(control, 12)?.saturating_mul(unit) / FRAME).max(1);
+    let size = number(table, 16).filter(|&s| s <= LARGEST && number(table, 20) == Some(0))?;
+    let (count, start) = (number(table, 4)?, number(table, 12)?);
+    let offsets: Vec<usize> = (0..count.min(table.len() / 8))
+        .map_while(|i| number(table, start.checked_add(i * 8)?))
+        .map(|o| o.min(packed.len()))
+        .collect();
+    if !window.is_power_of_two() || offsets.len() < size.div_ceil(FRAME) {
+        return None;
+    }
+    let bits = window.trailing_zeros();
+    let done: Vec<(Vec<u8>, usize)> = (0..size.div_ceil(frames * FRAME))
+        .into_par_iter()
+        .map(|i| {
+            let from = offsets[i * frames];
+            let to = offsets.get((i + 1) * frames).map_or(packed.len(), |&o| o.max(from));
+            let length = (frames * FRAME).min(size - i * frames * FRAME);
+            let mut out = Vec::with_capacity(length);
+            let _ = unpack(&packed[from..to], length, bits, &mut out);
+            let good = out.len();
+            out.resize(length, b' ');
+            (out, good)
+        })
+        .collect();
+    let (mut unpacked, mut lost) = (Vec::with_capacity(size), Vec::new());
+    for (stretch, good) in done {
+        let start = unpacked.len();
+        unpacked.extend_from_slice(&stretch);
+        if good < stretch.len() {
+            lost.push(start + good..unpacked.len());
+        }
+    }
+    Some((unpacked, lost))
 }
 
 #[cfg(test)]

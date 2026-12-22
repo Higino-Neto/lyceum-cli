@@ -11,8 +11,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 
 const SHORT: Error = Error::Damaged("the help file is cut short");
-/// Far beyond any real file; a damaged size asks for more.
-const LARGEST: u64 = 2 << 30;
 
 struct Entry {
     packed: bool,
@@ -138,47 +136,7 @@ impl<'a> Chm<'a> {
         let packed = part("Content").ok_or(missing.clone())?;
         let control = part("ControlData").ok_or(missing.clone())?;
         let table = part(TABLE).ok_or(missing.clone())?;
-        if control.get(4..8) != Some(b"LZXC") {
-            return Err(missing);
-        }
-        let field = |at| u32_at(control, at).ok_or(missing.clone());
-        // The second version counts in frames.
-        let unit = if field(8)? >= 2 { 0x8000 } else { 1 };
-        let window = field(16)?.saturating_mul(unit);
-        let frames = (field(12)?.saturating_mul(unit) / 0x8000).max(1) as usize;
-        let size = u64_at(table, 16).filter(|&s| s <= LARGEST).ok_or(missing.clone())? as usize;
-        let start = u32_at(table, 12).ok_or(missing.clone())? as usize;
-        let count = u32_at(table, 4).ok_or(missing.clone())? as usize;
-        let offsets: Vec<usize> = (0..count.min(table.len() / 8))
-            .map_while(|i| u64_at(table, start.checked_add(i * 8)?))
-            .map(|o| (o as usize).min(packed.len()))
-            .collect();
-        if !window.is_power_of_two() || offsets.len() < size.div_ceil(0x8000) {
-            return Err(missing);
-        }
-        let bits = window.trailing_zeros();
-        let stretches: Vec<(Vec<u8>, usize)> = (0..size.div_ceil(frames * 0x8000))
-            .into_par_iter()
-            .map(|i| {
-                let from = offsets[i * frames];
-                let to = offsets.get((i + 1) * frames).map_or(packed.len(), |&o| o.max(from));
-                let length = (frames * 0x8000).min(size - i * frames * 0x8000);
-                let mut out = Vec::with_capacity(length);
-                let _ = lzx::unpack(&packed[from..to], length, bits, &mut out);
-                let good = out.len();
-                out.resize(length, b' ');
-                (out, good)
-            })
-            .collect();
-        let mut unpacked = Vec::with_capacity(size);
-        for (stretch, good) in stretches {
-            let start = unpacked.len();
-            unpacked.extend_from_slice(&stretch);
-            if good < stretch.len() {
-                self.lost.push(start + good..unpacked.len());
-            }
-        }
-        self.unpacked = unpacked;
+        (self.unpacked, self.lost) = lzx::stretches(packed, control, table).ok_or(missing)?;
         Ok(())
     }
 }
