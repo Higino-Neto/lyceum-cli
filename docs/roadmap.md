@@ -8,6 +8,7 @@ Each step is finished before the next one starts.
 3. **WebAssembly.** The package builds and gives the same files as the command. To
    do: a smaller file (the fonts and the PDF reader weigh most) and use in an
    application.
-4. **DOCX to EPUB, and back.**
+4. **DOCX to EPUB, and back.** Done.
 
-Later, if people ask: reading AZW3 and MOBI, and a file form of the model.
+Later, if people ask: packages on crates.io, npm and Homebrew, and a file form of the
+model.

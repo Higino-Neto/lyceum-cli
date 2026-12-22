@@ -1,0 +1,103 @@
+name: Release
+# A tag like v0.1.0 builds the command for every system, and publishes it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked -p lyceum-cli -p lyceum-reader --target ${{ matrix.target }}
+      - name: Convert a book with it
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: |
+          bin="target/${{ matrix.target }}/release/lyceum-cli"
+          printf '# One\n\nHello, **world**.\n' > book.md
+          "$bin" --version
+          for to in epub azw3 pdf docx; do "$bin" convert book.md "book.$to"; done
+          "$bin" convert --json book.pdf again.epub
+      - name: Pack
+        run: |
+          mkdir -p dist
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          for name in lyceum-cli lyceum-reader; do
+            folder="$name-${{ matrix.target }}"
+            mkdir -p "$folder"
+            cp "target/${{ matrix.target }}/release/$name$exe" README.md LICENSE-MIT LICENSE-APACHE "$folder/"
+            mkdir -p "$folder/fonts-licences"
+            cp crates/*/fonts/*LICENSE* crates/*/fonts/*OFL* "$folder/fonts-licences/" 2>/dev/null || true
+            if [ "$RUNNER_OS" = Windows ]; then 7z a "dist/$folder.zip" "$folder" > /dev/null
+            else tar -czf "dist/$folder.tar.gz" "$folder"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.target }}", path: dist/* }
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - run: cargo build --profile wasm --locked -p lyceum-wasm --target wasm32-unknown-unknown
+      - name: Bindings of the version in Cargo.lock
+        run: |
+          version="$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Pack for npm
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          mkdir -p dist
+          for target in nodejs web; do
+            wasm-bindgen --target "$target" --out-dir "pkg-$target/package" target/wasm32-unknown-unknown/wasm/lyceum_wasm.wasm
+            type=commonjs; [ "$target" = web ] && type=module
+            jq -n --arg v "$version" --arg t "$type" --arg n "lyceum-convert-$target" \
+              '{name: $n, version: $v, description: "Fast and careful e-book conversion", license: "(MIT OR Apache-2.0)", repository: "github:Higino-Neto/lyceum-cli", type: $t, main: "lyceum_wasm.js", types: "lyceum_wasm.d.ts"}' \
+              > "pkg-$target/package/package.json"
+            cp README.md LICENSE-MIT LICENSE-APACHE "pkg-$target/package/"
+            tar -czf "dist/lyceum-convert-$target.tgz" -C "pkg-$target" package
+          done
+      - name: Convert a book with it
+        run: |
+          mkdir try && cd try && npm init -y > /dev/null && npm install ../dist/lyceum-convert-nodejs.tgz
+          node -e '
+            const { convertFrom, Options } = require("lyceum-convert-nodejs");
+            const out = convertFrom(Buffer.from("# One\n\nHello."), "md", "epub", new Options()).takeData();
+            if (Buffer.from(out.slice(0, 2)).toString() !== "PK") throw new Error("not an EPUB");
+            console.log(out.length, "bytes");'
+      - uses: actions/upload-artifact@v4
+        with: { name: wasm, path: dist/* }
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [binaries, wasm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: cp scripts/install.sh scripts/install.ps1 dist/ && cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

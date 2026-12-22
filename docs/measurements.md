@@ -1,5 +1,7 @@
 # Measurements
 
+Against other programs: see the [comparison](comparison.md).
+
 2026-12-19, 16-thread laptop, 8 worker threads, warm file cache. Wall time of the
 whole process. Books are public domain or private test copies; none is included.
 
