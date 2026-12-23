@@ -6,7 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+keywords = ["ebook", "epub", "pdf", "kindle", "converter"]
+categories = ["text-processing", "parser-implementations"]
+readme = "README.md"
 
 [features]
 default = ["system-fonts", "old-formats"]

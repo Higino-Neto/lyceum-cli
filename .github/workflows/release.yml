@@ -73,7 +73,7 @@ jobs:
             jq -n --arg v "$version" --arg t "$type" --arg n "lyceum-convert-$target" \
               '{name: $n, version: $v, description: "Fast and careful e-book conversion", license: "(MIT OR Apache-2.0)", repository: "github:Higino-Neto/lyceum-cli", type: $t, main: "lyceum_wasm.js", types: "lyceum_wasm.d.ts"}' \
               > "pkg-$target/package/package.json"
-            cp README.md LICENSE-MIT LICENSE-APACHE "pkg-$target/package/"
+            cp crates/wasm/README.md LICENSE-MIT LICENSE-APACHE "pkg-$target/package/"
             tar -czf "dist/lyceum-convert-$target.tgz" -C "pkg-$target" package
           done
       - name: Convert a book with it
