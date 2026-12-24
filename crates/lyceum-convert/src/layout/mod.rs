@@ -68,6 +68,9 @@ pub(crate) struct Sheet {
     pub scale: f32,
     /// A picture that takes the page whole, with the size of that page.
     pub bleed: Option<(Source, Arc<str>, (f32, f32))>,
+    /// The picture covers its whole frame: a little of two sides is cut instead
+    /// of leaving margins.
+    pub covers: bool,
     /// The page to centre that picture on, when it is not to be the page itself.
     pub frame: Option<(f32, f32)>,
     /// The words of that picture, when a program read them.
@@ -185,7 +188,16 @@ impl Setting {
         let behind = if bleed.is_some() { hidden_lines(chapter, &self.styled[number]) } else { vec![] };
         let empty = galley.items.iter().all(|i| matches!(i.draw, Draw::Anchor(_) | Draw::Nothing));
         let pages = if empty { vec![] } else { pages::cut(&galley, self.room.1) };
-        Sheet { galley, pages, parts: context.parts, scale: self.scale, bleed, frame: None, behind }
+        Sheet {
+            galley,
+            pages,
+            parts: context.parts,
+            scale: self.scale,
+            bleed,
+            covers: false,
+            frame: None,
+            behind,
+        }
     }
 }
 

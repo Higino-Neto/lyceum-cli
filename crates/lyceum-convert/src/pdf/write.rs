@@ -109,7 +109,13 @@ pub(crate) fn paint(
     let mut shown = 0;
     let mut paint = |sheet: &Sheet| {
         if let Some((source, alt, size)) = &sheet.bleed {
-            painter.whole_page(&mut document, source, alt, (*size, sheet.frame), &sheet.behind)?;
+            painter.whole_page(
+                &mut document,
+                source,
+                alt,
+                (*size, sheet.frame, sheet.covers),
+                &sheet.behind,
+            )?;
             shown += sheet.behind.iter().flat_map(|l| l.chars()).filter(|c| c.is_alphanumeric()).count();
             number += 1;
             return Ok(());
@@ -300,11 +306,12 @@ impl Painter<'_> {
         document: &mut Document,
         source: &Source,
         alt: &str,
-        (picture, frame): ((f32, f32), Option<(f32, f32)>),
+        (picture, frame, covers): ((f32, f32), Option<(f32, f32)>, bool),
         behind: &[String],
     ) -> Result<(), Error> {
         let area = frame.unwrap_or(picture);
-        let scale = (area.0 / picture.0).min(area.1 / picture.1);
+        let (across, down) = (area.0 / picture.0, area.1 / picture.1);
+        let scale = if covers { across.max(down) } else { across.min(down) };
         let shown = (picture.0 * scale, picture.1 * scale);
         let corner = ((area.0 - shown.0) / 2.0, (area.1 - shown.1) / 2.0);
         let mut page = document.start_page_with(PageSettings::new(size(area.0, area.1)?));

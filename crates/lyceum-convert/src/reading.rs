@@ -334,9 +334,12 @@ fn frame(sheets: &mut [Sheet], paper: &Paper) {
     let comic = heights.len() >= 4 * texts.max(1);
     let Some(usual) = heights.get(heights.len() / 2).copied() else { return };
     let height = if comic { usual } else { paper.height };
-    for sheet in sheets {
+    for (number, sheet) in sheets.iter_mut().enumerate() {
         let Some((_, _, size)) = &sheet.bleed else { continue };
         let wide = size.1 < 0.8 * size.0;
+        // The cover fills its page when their shapes are close.
+        let difference = size.1 / size.0 * paper.width / height;
+        sheet.covers = number == 0 && !comic && (0.85..=1.18).contains(&difference);
         sheet.frame = (!(comic && wide)).then_some((paper.width, height));
     }
 }
