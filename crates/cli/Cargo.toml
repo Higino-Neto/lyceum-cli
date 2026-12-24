@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 lexopt = "0.3"
-lyceum-convert = { path = "../lyceum-convert", version = "0.2.0" }
+lyceum-convert = { path = "../lyceum-convert", version = "0.2.1" }
 # Version 2 gives memory back to the system in milliseconds, 3 in a second. Huge
 # pages take twice the memory in a short run, for no speed.
 mimalloc = { version = "0.1.52", default-features = false, features = ["no_thp", "v2"] }

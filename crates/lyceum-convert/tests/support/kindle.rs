@@ -151,10 +151,13 @@ pub fn read(data: &[u8]) -> Kindle {
 
     let zero = &records[0];
     let mut text = Vec::new();
-    for record in &records[1..=short(zero, 8)] {
+    let last = short(zero, 8);
+    for (number, record) in records[1..=last].iter().enumerate() {
         let before = text.len();
         decompress(&record[..record.len() - trailing(record, long(zero, 240))], &mut text);
-        assert!(text.len() - before <= 4096);
+        // A Kindle finds the record of a place by dividing.
+        let length = text.len() - before;
+        assert!(length == 4096 || number + 1 == last && length <= 4096, "record {number}: {length}");
     }
     assert_eq!(text.len(), long(zero, 4));
 

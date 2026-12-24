@@ -69,6 +69,27 @@ fn epub_to_azw3_keeps_the_book() {
 }
 
 #[test]
+fn accents_at_the_ends_of_records_move_nothing() {
+    let (mut book, _) = read(&sample()).unwrap();
+    let long = "Coração é razão, não ilusão. ".repeat(3000);
+    let mut whole = page(&format!("<p>{long}</p>"));
+    whole.push('\n');
+    book.chapters[0] = read(&zip(&[
+        ("META-INF/container.xml", CONTAINER.as_bytes()),
+        ("OPS/book.opf", br#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>"#),
+        ("OPS/a.xhtml", whole.as_bytes()),
+    ]))
+    .unwrap()
+    .0
+    .chapters
+    .remove(0);
+    // Reading it checks that every record is whole.
+    let azw3 = write(&book, Format::Azw3, &Options::default()).unwrap();
+    let text = String::from_utf8(kindle::read(&azw3.data).text).unwrap();
+    assert!(text.contains(long.trim_end()));
+}
+
+#[test]
 fn azw3_reads_back_as_the_book() {
     let (before, _) = read(&sample()).unwrap();
     let azw3 = convert(&sample(), Format::Azw3, &Options::default()).unwrap().data;

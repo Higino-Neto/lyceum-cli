@@ -18,7 +18,6 @@ mod resources;
 use crate::book::{Book, Chapter};
 use crate::error::Error;
 use crate::report::Warning;
-use crate::util::text::piece_end;
 use crate::{Finished, Options};
 use chapter::{Lost, Written};
 use contents::{Contents, Item};
@@ -183,27 +182,27 @@ fn report_losses(written: &[Written], fixed_layout: bool, warnings: &mut Vec<War
     }
 }
 
+/// Text records of exactly 4 KB each, as a Kindle finds places by division: a
+/// shorter one moves all that follows, and the ends of tags show as text. A
+/// character cut in two is completed after the record.
 fn compress(text: &[u8], contents: &Contents) -> Result<Vec<Vec<u8>>, Error> {
-    let mut ranges: Vec<Range<usize>> = Vec::with_capacity(text.len() / RECORD + 1);
-    let mut at = 0;
-    while at < text.len() {
-        let end = piece_end(text, at, RECORD);
-        ranges.push(at..end);
-        at = end;
-    }
+    let ranges: Vec<Range<usize>> =
+        (0..text.len()).step_by(RECORD).map(|start| start..(start + RECORD).min(text.len())).collect();
     let trails = contents.trails(&ranges);
     ranges
         .into_par_iter()
         .zip(&trails)
         .map_init(Compressor::new, |compressor, (range, trail)| {
+            let end = range.end;
             let input = &text[range];
             let mut out = Vec::with_capacity(input.len());
             compressor.compress(input, &mut out);
             if !palmdoc::verify(&out, input) {
                 return Err(Error::Internal("a text record does not decompress"));
             }
-            // No character goes on in the next record.
-            out.push(0);
+            let rest = text[end..].iter().take_while(|b| **b & 0xc0 == 0x80).count().min(3);
+            out.extend_from_slice(&text[end..end + rest]);
+            out.push(rest as u8);
             out.extend_from_slice(trail);
             // The size counts itself.
             let size = trail.len() + 1;
