@@ -13,7 +13,8 @@ case "$(uname -m)" in
 esac
 case "$(uname -s)" in
   Linux) system=unknown-linux-musl ;;
-  Darwin) system=apple-darwin ;;
+  # Macs with Apple chips run the Intel one through Rosetta.
+  Darwin) system=apple-darwin; arch=x86_64 ;;
   *) echo "no binary for $(uname -s); build it with cargo" >&2; exit 1 ;;
 esac
 
